@@ -7,6 +7,9 @@ import "sync"
 // Class is the request class used for scoring and per-class accounting.
 type Class string
 
+// DefaultClass is the class of a request that does not name one.
+const DefaultClass Class = "default"
+
 // State is a point-in-time copy of one worker's state. It is safe to read
 // without holding the worker's lock.
 type State struct {

@@ -12,7 +12,7 @@ import (
 )
 
 func TestExecuteWaitsClassLatency(t *testing.T) {
-	s := newServer(latencyFlag{"default": time.Millisecond, "slow": 30 * time.Millisecond}, 1)
+	s := newServer(latencyFlag{defaultClass: time.Millisecond, "slow": 30 * time.Millisecond}, 1)
 	start := time.Now()
 	resp, err := s.Execute(context.Background(), &workerpb.ExecuteRequest{Class: "slow", Payload: []byte("hi")})
 	if err != nil {
@@ -30,7 +30,7 @@ func TestExecuteWaitsClassLatency(t *testing.T) {
 }
 
 func TestExecuteRejectsOverCap(t *testing.T) {
-	s := newServer(latencyFlag{"default": time.Millisecond}, 1)
+	s := newServer(latencyFlag{defaultClass: time.Millisecond}, 1)
 	s.slots <- struct{}{}
 	_, err := s.Execute(context.Background(), &workerpb.ExecuteRequest{})
 	if status.Code(err) != codes.ResourceExhausted {
@@ -39,7 +39,7 @@ func TestExecuteRejectsOverCap(t *testing.T) {
 }
 
 func TestExecuteStopsAtDeadline(t *testing.T) {
-	s := newServer(latencyFlag{"default": time.Minute}, 1)
+	s := newServer(latencyFlag{defaultClass: time.Minute}, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 	_, err := s.Execute(ctx, &workerpb.ExecuteRequest{})
@@ -52,7 +52,7 @@ func TestExecuteStopsAtDeadline(t *testing.T) {
 }
 
 func TestLatencyFlag(t *testing.T) {
-	l := latencyFlag{"default": time.Second}
+	l := latencyFlag{defaultClass: time.Second}
 	if err := l.Set("prefill=400ms,decode=2s"); err != nil {
 		t.Fatal(err)
 	}

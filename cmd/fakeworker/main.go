@@ -19,10 +19,10 @@ import (
 )
 
 func main() {
-	grpcAddr := flag.String("grpc", ":50051", "gRPC listen address")
-	adminAddr := flag.String("admin", ":8081", "admin HTTP listen address")
+	grpcAddr := flag.String("grpc", "127.0.0.1:50051", "gRPC listen address")
+	adminAddr := flag.String("admin", "127.0.0.1:8081", "admin HTTP listen address")
 	capacity := flag.Int("cap", 2, "requests run at once")
-	latency := latencyFlag{"default": 200 * time.Millisecond}
+	latency := latencyFlag{defaultClass: 200 * time.Millisecond}
 	flag.Var(latency, "latency", "service time per class, e.g. default=200ms,prefill=400ms")
 	flag.Parse()
 

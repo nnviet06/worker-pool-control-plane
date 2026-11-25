@@ -27,8 +27,6 @@ const (
 	headerAttemptTimeout = "X-Wpcp-Attempt-Timeout-Ms"
 	headerSafeToFailover = "X-Wpcp-Safe-To-Failover"
 	headerReason         = "X-Wpcp-Reason"
-
-	defaultClass = "default"
 )
 
 var (
@@ -88,7 +86,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	arrival := time.Now()
 	class := pool.Class(r.Header.Get(headerClass))
 	if class == "" {
-		class = defaultClass
+		class = pool.DefaultClass
 	}
 	budget, err := millisHeader(r, headerDeadline, h.cfg.Deadline)
 	if err != nil {

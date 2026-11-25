@@ -135,7 +135,7 @@ func TestPassesWorkerResponseThrough(t *testing.T) {
 func TestDefaultsWithoutHeaders(t *testing.T) {
 	exec := answer(ok)
 	serve(setup(exec).h, "", nil)
-	if exec.class != defaultClass || exec.attempt != cfg.AttemptTimeout {
+	if exec.class != string(pool.DefaultClass) || exec.attempt != cfg.AttemptTimeout {
 		t.Fatalf("worker got class %q, attempt %v", exec.class, exec.attempt)
 	}
 }

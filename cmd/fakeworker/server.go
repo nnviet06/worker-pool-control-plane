@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -40,7 +41,7 @@ func (s *server) Execute(ctx context.Context, req *workerpb.ExecuteRequest) (*wo
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	return &workerpb.ExecuteResponse{
-		Status:    200,
+		Status:    http.StatusOK,
 		Payload:   req.GetPayload(),
 		TimingsMs: map[string]int64{"service": time.Since(start).Milliseconds()},
 	}, nil

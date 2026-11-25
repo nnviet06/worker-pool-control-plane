@@ -23,6 +23,11 @@ import (
 	"github.com/nnviet06/worker-pool-control-plane/internal/transport"
 )
 
+const (
+	readHeaderTimeout = 5 * time.Second
+	shutdownTimeout   = 10 * time.Second
+)
+
 type config struct {
 	listen, admin  string
 	workers        workersFlag
@@ -100,8 +105,8 @@ func run(cfg config) error {
 	adminMux.HandleFunc("GET /debug/state", debugState(p, ctrl))
 
 	servers := []*http.Server{
-		{Addr: cfg.listen, Handler: proxyMux, ReadHeaderTimeout: 5 * time.Second},
-		{Addr: cfg.admin, Handler: adminMux, ReadHeaderTimeout: 5 * time.Second},
+		{Addr: cfg.listen, Handler: proxyMux, ReadHeaderTimeout: readHeaderTimeout},
+		{Addr: cfg.admin, Handler: adminMux, ReadHeaderTimeout: readHeaderTimeout},
 	}
 	errc := make(chan error, len(servers))
 	for _, s := range servers {
@@ -114,7 +119,7 @@ func run(cfg config) error {
 	case <-ctx.Done():
 	case err = <-errc:
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	for _, s := range servers {
 		s.Shutdown(shutdown)
