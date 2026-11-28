@@ -4,6 +4,7 @@ package health
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -25,6 +26,21 @@ type Config struct {
 	// EjectFor is the first ejection period, doubled on each further ejection up to EjectMax.
 	EjectFor time.Duration
 	EjectMax time.Duration
+}
+
+// Validate rejects settings that would eject on nothing, never re-admit, or divide by zero.
+func (c Config) Validate() error {
+	switch {
+	case c.Interval <= 0:
+		return errors.New("health: Interval must be positive")
+	case c.ProbeTimeout <= 0 || c.ProbeTimeout >= c.Interval:
+		return errors.New("health: ProbeTimeout must be positive and below Interval")
+	case c.EjectAfter < 1:
+		return errors.New("health: EjectAfter must be at least 1")
+	case c.EjectFor <= 0 || c.EjectFor > c.EjectMax:
+		return errors.New("health: EjectFor must be positive and at most EjectMax")
+	}
+	return nil
 }
 
 // Checker tracks the health of every worker in the pool.
