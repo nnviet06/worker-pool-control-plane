@@ -44,6 +44,7 @@ type target struct {
 	requestFailures int
 	ejections       int
 	ejectedUntil    time.Time // zero while the worker is not ejected
+	liveSince       time.Time // when the worker was last re-admitted
 }
 
 // NewChecker returns a checker with no workers. now is the clock; pass time.Now outside tests.
@@ -126,6 +127,10 @@ func (c *Checker) failLocked(t *target, failures *int) {
 	if *failures < c.cfg.EjectAfter {
 		return
 	}
+	// Each EjectMax the worker stayed live since re-admission takes one doubling off the period.
+	if t.ejections > 0 {
+		t.ejections = max(t.ejections-int(c.now().Sub(t.liveSince)/c.cfg.EjectMax), 0)
+	}
 	d := c.cfg.EjectFor
 	for range t.ejections {
 		if d >= c.cfg.EjectMax {
@@ -148,6 +153,7 @@ func (c *Checker) probeSucceededLocked(t *target) {
 		return
 	}
 	t.ejectedUntil = time.Time{}
+	t.liveSince = c.now()
 	t.worker.SetLive(true)
 	log.Printf("health: re-admitted %s", t.worker.ID())
 }
