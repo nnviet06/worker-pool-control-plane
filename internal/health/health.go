@@ -36,12 +36,14 @@ type Checker struct {
 	targets map[string]*target
 }
 
+// target counts probe and request failures apart, so a success on one side never hides the other.
 type target struct {
-	worker       *pool.Worker
-	probe        Prober
-	failures     int
-	ejections    int
-	ejectedUntil time.Time // zero while the worker is not ejected
+	worker          *pool.Worker
+	probe           Prober
+	probeFailures   int
+	requestFailures int
+	ejections       int
+	ejectedUntil    time.Time // zero while the worker is not ejected
 }
 
 // NewChecker returns a checker with no workers. now is the clock; pass time.Now outside tests.
@@ -75,16 +77,16 @@ func (c *Checker) ReportFailure(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if t, ok := c.targets[id]; ok {
-		c.failLocked(t)
+		c.failLocked(t, &t.requestFailures)
 	}
 }
 
-// ReportSuccess records a completed request to worker id.
+// ReportSuccess records a completed request to worker id. Only a probe re-admits a worker.
 func (c *Checker) ReportSuccess(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if t, ok := c.targets[id]; ok {
-		c.succeedLocked(t)
+		t.requestFailures = 0
 	}
 }
 
@@ -106,22 +108,22 @@ func (c *Checker) probeAll(ctx context.Context) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			if err != nil {
-				c.failLocked(t)
+				c.failLocked(t, &t.probeFailures)
 			} else {
-				c.succeedLocked(t)
+				c.probeSucceededLocked(t)
 			}
 		})
 	}
 	wg.Wait()
 }
 
-// failLocked counts a failure and ejects at EjectAfter; failures while ejected are ignored.
-func (c *Checker) failLocked(t *target) {
+// failLocked adds one to failures, a counter of t, and ejects at EjectAfter; ignored while ejected.
+func (c *Checker) failLocked(t *target, failures *int) {
 	if !t.ejectedUntil.IsZero() {
 		return
 	}
-	t.failures++
-	if t.failures < c.cfg.EjectAfter {
+	*failures++
+	if *failures < c.cfg.EjectAfter {
 		return
 	}
 	d := c.cfg.EjectFor
@@ -133,15 +135,15 @@ func (c *Checker) failLocked(t *target) {
 	}
 	d = min(d, c.cfg.EjectMax)
 	t.ejections++
-	t.failures = 0
+	t.probeFailures, t.requestFailures = 0, 0
 	t.ejectedUntil = c.now().Add(d)
 	t.worker.SetLive(false)
 	log.Printf("health: ejected %s for %v", t.worker.ID(), d)
 }
 
-// succeedLocked resets the failure count and re-admits an ejected worker whose period is over.
-func (c *Checker) succeedLocked(t *target) {
-	t.failures = 0
+// probeSucceededLocked resets probe failures and re-admits an ejected worker whose period is over.
+func (c *Checker) probeSucceededLocked(t *target) {
+	t.probeFailures = 0
 	if t.ejectedUntil.IsZero() || c.now().Before(t.ejectedUntil) {
 		return
 	}
