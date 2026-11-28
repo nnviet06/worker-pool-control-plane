@@ -1,6 +1,5 @@
-// Package queue is the bounded, in-memory queue where admitted requests wait
-// for a slot. It only decides which entries to drop; the caller decides when
-// to check, by calling Sweep when a slot opens and on a periodic tick.
+// Package queue is the bounded in-memory queue where admitted requests wait for a slot.
+// It only decides what to drop; the caller decides when, by calling Sweep.
 package queue
 
 import (
@@ -8,8 +7,7 @@ import (
 	"time"
 )
 
-// Reason is why a request was not served. The values are the ones returned
-// to the client in X-Wpcp-Reason.
+// Reason is why a request was not served, as sent to the client in X-Wpcp-Reason.
 type Reason string
 
 const (
@@ -26,8 +24,7 @@ type Config struct {
 	Capacity int
 	// MaxWait is how long an entry may wait. Zero disables the rule.
 	MaxWait time.Duration
-	// SendFloor is the smallest remaining budget worth sending. An entry
-	// with less left is dropped as if its deadline had passed.
+	// SendFloor is the smallest budget worth sending; an entry with less is dropped as deadline.
 	SendFloor time.Duration
 }
 
@@ -56,8 +53,7 @@ func New[T any](cfg Config) *Queue[T] {
 	return &Queue[T]{cfg: cfg}
 }
 
-// Push adds v at the tail. It returns false, meaning queue_full, when the
-// queue already holds Capacity entries.
+// Push adds v at the tail; it returns false (queue_full) when the queue holds Capacity entries.
 func (q *Queue[T]) Push(v T, enqueued, deadline time.Time) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -68,18 +64,15 @@ func (q *Queue[T]) Push(v T, enqueued, deadline time.Time) bool {
 	return true
 }
 
-// PushFront adds v at the head. It is used for requests that were already
-// admitted: one re-entering after failover, or one whose reservation failed
-// twice. It ignores Capacity, since such requests are bounded by the
-// admission limit, and rejecting them would drop work the proxy accepted.
+// PushFront adds v at the head and ignores Capacity; only already admitted requests use it.
+// They are bounded by the admission limit, and rejecting them would drop work the proxy accepted.
 func (q *Queue[T]) PushFront(v T, enqueued, deadline time.Time) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.entries = append([]entry[T]{{v, enqueued, deadline}}, q.entries...)
 }
 
-// Pop removes and returns the head. Call Sweep first so that the head is not
-// an entry a drop rule would remove.
+// Pop removes and returns the head. Call Sweep first so the head is not an entry to drop.
 func (q *Queue[T]) Pop() (v T, ok bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -93,8 +86,7 @@ func (q *Queue[T]) Pop() (v T, ok bool) {
 	return v, true
 }
 
-// Sweep removes every entry whose deadline leaves less than SendFloor at now,
-// or that has waited longer than MaxWait, and returns them in queue order.
+// Sweep removes and returns, in queue order, entries under SendFloor at now or past MaxWait.
 func (q *Queue[T]) Sweep(now time.Time) []Drop[T] {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -115,8 +107,7 @@ func (q *Queue[T]) Sweep(now time.Time) []Drop[T] {
 	return drops
 }
 
-// DropAll empties the queue and returns every entry in queue order. It is
-// used when no worker is live, so that a dead pool fails fast with no_worker.
+// DropAll empties the queue and returns every entry in order, so a dead pool fails fast.
 func (q *Queue[T]) DropAll() []T {
 	q.mu.Lock()
 	defer q.mu.Unlock()

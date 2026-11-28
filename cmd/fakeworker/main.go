@@ -1,6 +1,5 @@
 // Command fakeworker is a gRPC worker for development and fault injection.
-// It answers after a configured latency per class, enforces a concurrency
-// cap, serves grpc.health.v1, and exits at once on POST /die.
+// It has a latency per class, a concurrency cap, grpc.health.v1, and exits at once on POST /die.
 package main
 
 import (

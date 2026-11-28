@@ -2,9 +2,8 @@
 //
 //   k6 run -e RATE=10 -e DURATION=30s experiments/k6/baseline.js
 //
-// TARGET defaults to a proxy on 127.0.0.1:8080. Served and rejected requests
-// are reported as separate trends, so the latency of admitted requests is
-// not mixed with fast rejections.
+// TARGET defaults to a proxy on 127.0.0.1:8080.
+// Served and rejected requests are separate trends, so fast rejections do not hide served latency.
 import http from 'k6/http';
 import { Counter, Trend } from 'k6/metrics';
 

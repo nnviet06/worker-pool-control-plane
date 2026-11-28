@@ -7,12 +7,10 @@ import (
 	"time"
 )
 
-// defaultClass is the class the proxy sends for a request that does not
-// name one. Classes without a latency entry use its entry.
+// defaultClass is the class the proxy sends when a request names none; its entry is the fallback.
 const defaultClass = "default"
 
-// latencyFlag maps a class to its service time, set as
-// "default=200ms,prefill=400ms". Classes without an entry use defaultClass.
+// latencyFlag maps a class to its service time, set as "default=200ms,prefill=400ms".
 type latencyFlag map[string]time.Duration
 
 func (l latencyFlag) of(class string) time.Duration {

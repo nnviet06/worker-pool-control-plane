@@ -20,9 +20,8 @@ type Client struct {
 	health healthpb.HealthClient
 }
 
-// Dial returns a client for the worker at addr. The connection is opened
-// lazily on the first call. Traffic is plaintext: workers sit on a private
-// network next to the proxy.
+// Dial returns a client for the worker at addr, connecting lazily on the first call.
+// Plaintext on purpose: workers sit on a private network next to the proxy.
 func Dial(addr string) (*Client, error) {
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -31,8 +30,7 @@ func Dial(addr string) (*Client, error) {
 	return &Client{conn: conn, worker: workerpb.NewWorkerClient(conn), health: healthpb.NewHealthClient(conn)}, nil
 }
 
-// Probe asks the worker's grpc.health.v1 service for its overall status and
-// returns an error unless it is SERVING.
+// Probe returns an error unless the worker's grpc.health.v1 overall status is SERVING.
 func (c *Client) Probe(ctx context.Context) error {
 	resp, err := c.health.Check(ctx, &healthpb.HealthCheckRequest{})
 	if err != nil {
@@ -44,9 +42,8 @@ func (c *Client) Probe(ctx context.Context) error {
 	return nil
 }
 
-// Execute sends one attempt. The worker receives the absolute deadline of the
-// whole request; the attempt itself is cut off at the earlier of
-// attemptTimeout and that deadline.
+// Execute sends one attempt, cut off at the earlier of attemptTimeout and deadline.
+// The worker receives the absolute deadline of the whole request, not of the attempt.
 func (c *Client) Execute(ctx context.Context, class string, deadline time.Time, attemptTimeout time.Duration, payload []byte) (*workerpb.ExecuteResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, min(attemptTimeout, time.Until(deadline)))
 	defer cancel()

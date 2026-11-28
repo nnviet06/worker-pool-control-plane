@@ -1,6 +1,5 @@
-// Package ingress is the HTTP side of the proxy. It reads the X-Wpcp-*
-// headers, admits the request, sends it to the chosen worker, fails it over
-// once if allowed, and maps the outcome to an HTTP status.
+// Package ingress is the proxy's HTTP side: admit, send to a worker, fail over once if allowed.
+// It reads the X-Wpcp-* headers and maps the outcome to an HTTP status.
 package ingress
 
 import (
@@ -46,8 +45,7 @@ type Executor interface {
 	Execute(ctx context.Context, class string, deadline time.Time, attemptTimeout time.Duration, payload []byte) (*workerpb.ExecuteResponse, error)
 }
 
-// Health receives the outcome of real requests, so transport errors count
-// toward ejection.
+// Health receives the outcome of real requests, so transport errors count toward ejection.
 type Health interface {
 	ReportFailure(id string)
 	ReportSuccess(id string)
@@ -59,8 +57,7 @@ type Budget interface {
 	Release()
 }
 
-// Config holds the defaults for requests that do not set the headers, and
-// the smallest remaining budget worth a failover.
+// Config holds the header defaults and the smallest remaining budget worth a failover.
 type Config struct {
 	Deadline       time.Duration
 	AttemptTimeout time.Duration
@@ -149,8 +146,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Write(resp.GetPayload())
 }
 
-// attempt sends one try to worker and frees the slot afterwards. The call is
-// cancelled if the worker is ejected while it runs.
+// attempt sends one try and frees the slot after; the call is cancelled if the worker is ejected.
 func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.Class, deadline time.Time, timeout time.Duration, body []byte) (*workerpb.ExecuteResponse, error) {
 	defer h.admit.Release(worker, class)
 	exec, ok := h.workers[worker.ID()]
@@ -181,9 +177,7 @@ func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.C
 	return resp, err
 }
 
-// canFailover reports whether a failed attempt may move to another worker:
-// its worker was ejected, the connection failed, or the attempt timed out,
-// and enough of the deadline is left to send again.
+// canFailover allows a move after ejection, connection failure or timeout, with SendFloor left.
 func (h *Handler) canFailover(err error, deadline time.Time) bool {
 	if time.Until(deadline) <= h.cfg.SendFloor {
 		return false
@@ -198,8 +192,7 @@ func (h *Handler) canFailover(err error, deadline time.Time) bool {
 	return false
 }
 
-// millisHeader reads a positive number of milliseconds, or returns def when
-// the header is absent.
+// millisHeader reads a positive number of milliseconds, or returns def when the header is absent.
 func millisHeader(r *http.Request, name string, def time.Duration) (time.Duration, error) {
 	v := r.Header.Get(name)
 	if v == "" {
@@ -231,9 +224,7 @@ func writeRejection(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusServiceUnavailable)
 }
 
-// writeWorkerError answers a request whose last attempt failed: 504 when it
-// ran out of time, 502 for anything else the worker or the network returned,
-// including an ejection that was not failed over.
+// writeWorkerError answers a failed last attempt: 504 if out of time, else 502, ejection included.
 func writeWorkerError(w http.ResponseWriter, err error) {
 	switch status.Code(err) {
 	case codes.Canceled:

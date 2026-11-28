@@ -1,5 +1,5 @@
-// Package pool holds the control-plane state of each worker: its in-flight
-// requests per class and its liveness. One mutex per worker guards both.
+// Package pool holds each worker's control-plane state: in-flight requests per class and liveness.
+// One mutex per worker guards both.
 package pool
 
 import "sync"
@@ -10,8 +10,7 @@ type Class string
 // DefaultClass is the class of a request that does not name one.
 const DefaultClass Class = "default"
 
-// State is a point-in-time copy of one worker's state. It is safe to read
-// without holding the worker's lock.
+// State is a copy of one worker's state, safe to read without the worker's lock.
 type State struct {
 	ID       string
 	Live     bool
@@ -43,9 +42,7 @@ func NewWorker(id string, cap int) *Worker {
 // ID returns the worker's identifier.
 func (w *Worker) ID() string { return w.id }
 
-// Reserve takes one slot for a request of class c. It succeeds only if the
-// worker is live and below its cap; the check and the increment happen under
-// the same lock.
+// Reserve takes a slot for class c if the worker is live and below its cap, under one lock.
 func (w *Worker) Reserve(c Class) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -57,8 +54,7 @@ func (w *Worker) Reserve(c Class) bool {
 	return true
 }
 
-// Release frees a slot taken by Reserve. Releasing a slot that was never
-// reserved is a bug in the caller and panics.
+// Release frees a slot taken by Reserve; releasing one never reserved is a caller bug and panics.
 func (w *Worker) Release(c Class) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -72,9 +68,7 @@ func (w *Worker) Release(c Class) {
 	}
 }
 
-// SetLive marks the worker live or not. Requests already in flight keep
-// their slots until they are released; marking the worker not live closes
-// the channel returned by Down so they can stop.
+// SetLive marks the worker live or not. Going down closes Down; in-flight slots stay reserved.
 func (w *Worker) SetLive(live bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -89,9 +83,7 @@ func (w *Worker) SetLive(live bool) {
 	}
 }
 
-// Down returns a channel that is closed when the worker stops being live.
-// A request takes it once after reserving a slot and watches it while it
-// runs.
+// Down returns a channel closed when the worker goes down; a running request watches it.
 func (w *Worker) Down() <-chan struct{} {
 	w.mu.Lock()
 	defer w.mu.Unlock()

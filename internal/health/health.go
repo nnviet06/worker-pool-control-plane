@@ -1,6 +1,5 @@
-// Package health decides which workers are live. It probes every worker on
-// a fixed interval, counts consecutive failures from probes and from real
-// requests, and ejects a worker after too many of them.
+// Package health decides which workers are live: it probes each worker on an interval, counts
+// consecutive failures from probes and real requests, and ejects a worker after too many.
 package health
 
 import (
@@ -23,8 +22,7 @@ type Config struct {
 	ProbeTimeout time.Duration
 	// EjectAfter is the number of consecutive failures that ejects a worker.
 	EjectAfter int
-	// EjectFor is the first ejection period. It doubles on each further
-	// ejection of the same worker, up to EjectMax.
+	// EjectFor is the first ejection period, doubled on each further ejection up to EjectMax.
 	EjectFor time.Duration
 	EjectMax time.Duration
 }
@@ -46,8 +44,7 @@ type target struct {
 	ejectedUntil time.Time // zero while the worker is not ejected
 }
 
-// NewChecker returns a checker with no workers. now is the clock; pass
-// time.Now outside tests.
+// NewChecker returns a checker with no workers. now is the clock; pass time.Now outside tests.
 func NewChecker(cfg Config, now func() time.Time) *Checker {
 	return &Checker{cfg: cfg, now: now, targets: make(map[string]*target)}
 }
@@ -91,8 +88,7 @@ func (c *Checker) ReportSuccess(id string) {
 	}
 }
 
-// probeAll probes every worker at once, so one hung worker does not delay
-// the others beyond ProbeTimeout.
+// probeAll probes every worker in parallel, so one hung worker delays no other past ProbeTimeout.
 func (c *Checker) probeAll(ctx context.Context) {
 	c.mu.Lock()
 	targets := make([]*target, 0, len(c.targets))
@@ -119,6 +115,7 @@ func (c *Checker) probeAll(ctx context.Context) {
 	wg.Wait()
 }
 
+// failLocked counts a failure and ejects at EjectAfter; failures while ejected are ignored.
 func (c *Checker) failLocked(t *target) {
 	if !t.ejectedUntil.IsZero() {
 		return
@@ -142,8 +139,7 @@ func (c *Checker) failLocked(t *target) {
 	log.Printf("health: ejected %s for %v", t.worker.ID(), d)
 }
 
-// succeedLocked resets the failure count, and re-admits an ejected worker
-// once its ejection period is over.
+// succeedLocked resets the failure count and re-admits an ejected worker whose period is over.
 func (c *Checker) succeedLocked(t *target) {
 	t.failures = 0
 	if t.ejectedUntil.IsZero() || c.now().Before(t.ejectedUntil) {

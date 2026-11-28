@@ -1,5 +1,4 @@
-// Worker death under steady load: one worker is stopped with POST /die
-// partway through the run.
+// Worker death under steady load: one worker is stopped with POST /die partway through the run.
 //
 //   k6 run -e RATE=10 -e DURATION=30s -e DIE_AT=10s experiments/k6/worker-death.js
 //

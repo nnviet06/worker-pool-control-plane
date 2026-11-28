@@ -1,9 +1,7 @@
-// Package limiter holds the admission limit: how many requests may be in
-// flight across the pool at once.
+// Package limiter holds the admission limit: how many requests may be in flight across the pool.
 package limiter
 
-// Static is a fixed limit, the sum of the configured worker caps. It is the
-// baseline the gradient limiter is compared against.
+// Static is a fixed limit; wpcp sets it to the sum of the worker caps.
 type Static struct {
 	limit int
 }
@@ -16,9 +14,7 @@ func NewStatic(limit int) *Static {
 // Limit returns the current limit.
 func (s *Static) Limit() int { return s.limit }
 
-// Effective clamps a limit to what the live part of the pool can run: at
-// least one request per live worker, at most the sum of their caps. With no
-// live worker it returns 0.
+// Effective clamps limit to [live workers, sum of their caps], or returns 0 with no live worker.
 func Effective(limit, liveWorkers, liveSlots int) int {
 	if liveWorkers == 0 {
 		return 0

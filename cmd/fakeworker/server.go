@@ -11,9 +11,8 @@ import (
 	workerpb "github.com/nnviet06/worker-pool-control-plane/api/proto"
 )
 
-// server answers Execute after a fixed latency per class. It runs at most
-// cap requests at once and rejects the rest, since the proxy is expected to
-// hold the cap and an overflow means a proxy bug.
+// server answers Execute after a fixed latency per class, running at most cap requests at once.
+// It rejects the rest: the proxy holds the cap, so an overflow means a proxy bug.
 type server struct {
 	workerpb.UnimplementedWorkerServer
 	latency latencyFlag

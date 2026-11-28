@@ -1,8 +1,5 @@
-// Package admission decides, for each request, whether it runs now, waits in
-// the queue or is rejected, and hands it a reserved worker slot when it runs.
-//
-// One mutex serializes admission, placement and dispatch from the queue. It
-// is held only for in-memory work, never across a call to a worker.
+// Package admission decides whether each request runs now, waits in the queue or is rejected.
+// One mutex covers admission, placement and dispatch; it is never held across a call to a worker.
 package admission
 
 import (
@@ -23,8 +20,7 @@ type Limiter interface {
 	Limit() int
 }
 
-// RejectError is returned when a request is not served. Reason is the value
-// sent to the client in X-Wpcp-Reason.
+// RejectError is returned when a request is not served; Reason goes to the client in X-Wpcp-Reason.
 type RejectError struct {
 	Reason queue.Reason
 }
@@ -56,18 +52,14 @@ func New(p *pool.Pool, pk *picker.Picker, l Limiter, qc queue.Config, now func()
 	return &Controller{pool: p, picker: pk, limiter: l, now: now, queue: queue.New[*waiter](qc)}
 }
 
-// Acquire returns a worker with a slot reserved for a request of class c,
-// waiting in the queue if the pool is at its limit. The caller must call
-// Release when the request completes. It returns a *RejectError when the
-// request is rejected or dropped, or ctx's error if ctx ends first.
+// Acquire reserves a slot for class c, queueing at the limit; the caller must Release it.
+// It returns a *RejectError when the request is not served, or ctx's error if ctx ends first.
 func (c *Controller) Acquire(ctx context.Context, class pool.Class, deadline time.Time) (*pool.Worker, error) {
 	return c.acquire(ctx, class, deadline, false, nil)
 }
 
-// AcquireFront is Acquire for a request that is being failed over from
-// failed. It was admitted once already, so if it has to wait it waits at the
-// head of the queue and is never rejected as queue_full. It is never placed
-// on failed.
+// AcquireFront is Acquire for a failover from failed; it is never placed on failed.
+// It was admitted once already, so it waits at the queue head and is never rejected as queue_full.
 func (c *Controller) AcquireFront(ctx context.Context, class pool.Class, deadline time.Time, failed *pool.Worker) (*pool.Worker, error) {
 	return c.acquire(ctx, class, deadline, true, failed)
 }
@@ -75,8 +67,7 @@ func (c *Controller) AcquireFront(ctx context.Context, class pool.Class, deadlin
 func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline time.Time, front bool, avoid *pool.Worker) (*pool.Worker, error) {
 	now := c.now()
 	c.mu.Lock()
-	// After dispatch the queue is either empty or the pool is at its limit,
-	// so an arrival never passes a request that could already run.
+	// Dispatch first, so an arrival never passes a queued request that could already run.
 	c.dispatchLocked()
 	live, slots := c.pool.Live()
 	if live == 0 {
@@ -98,8 +89,7 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 	}
 	wt := &waiter{class: class, avoid: avoid, enqueued: now, deadline: deadline, ready: make(chan result, 1)}
 	if admitted || front {
-		// Either the state changed under placement after admission, or the
-		// request is a failover; both wait at the head.
+		// Placement lost a race after admission, or this is a failover: both wait at the head.
 		c.queue.PushFront(wt, now, deadline)
 	} else if !c.queue.Push(wt, now, deadline) {
 		c.mu.Unlock()
@@ -121,8 +111,7 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 	}
 }
 
-// Release frees the slot of a completed request and lets the next queued
-// request run.
+// Release frees the slot of a completed request and dispatches the next queued one.
 func (c *Controller) Release(w *pool.Worker, class pool.Class) {
 	w.Release(class)
 	c.mu.Lock()
@@ -131,8 +120,7 @@ func (c *Controller) Release(w *pool.Worker, class pool.Class) {
 	c.dispatchLocked()
 }
 
-// Run applies the queue's drop rules and dispatches every interval until ctx
-// ends. It also picks up workers that came back to life.
+// Run sweeps and dispatches every interval until ctx ends; this also picks up re-admitted workers.
 func (c *Controller) Run(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -169,8 +157,7 @@ func (c *Controller) Stats() Stats {
 	}
 }
 
-// dispatchLocked drops what the queue rules say to drop, then hands free
-// slots to queued requests in order. c.mu must be held.
+// dispatchLocked sweeps the queue, then fills free slots in queue order. c.mu must be held.
 func (c *Controller) dispatchLocked() {
 	live, slots := c.pool.Live()
 	if live == 0 {
@@ -192,8 +179,7 @@ func (c *Controller) dispatchLocked() {
 		}
 		w, err := c.picker.PickAvoiding(wt.class, wt.avoid)
 		if err != nil {
-			// A worker changed state since Live, or the only free slot is on
-			// the worker this request failed on; try again on the next tick.
+			// State changed since Live, or only the avoided worker is free; try again next tick.
 			c.queue.PushFront(wt, wt.enqueued, wt.deadline)
 			return
 		}
