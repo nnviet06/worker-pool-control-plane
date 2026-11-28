@@ -4,6 +4,7 @@ package health
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -27,6 +28,21 @@ type Config struct {
 	EjectMax time.Duration
 }
 
+// Validate rejects settings that would eject on nothing, never re-admit, or divide by zero.
+func (c Config) Validate() error {
+	switch {
+	case c.Interval <= 0:
+		return errors.New("health: Interval must be positive")
+	case c.ProbeTimeout <= 0 || c.ProbeTimeout >= c.Interval:
+		return errors.New("health: ProbeTimeout must be positive and below Interval")
+	case c.EjectAfter < 1:
+		return errors.New("health: EjectAfter must be at least 1")
+	case c.EjectFor <= 0 || c.EjectFor > c.EjectMax:
+		return errors.New("health: EjectFor must be positive and at most EjectMax")
+	}
+	return nil
+}
+
 // Checker tracks the health of every worker in the pool.
 type Checker struct {
 	cfg Config
@@ -36,12 +52,15 @@ type Checker struct {
 	targets map[string]*target
 }
 
+// target counts probe and request failures apart, so a success on one side never hides the other.
 type target struct {
-	worker       *pool.Worker
-	probe        Prober
-	failures     int
-	ejections    int
-	ejectedUntil time.Time // zero while the worker is not ejected
+	worker          *pool.Worker
+	probe           Prober
+	probeFailures   int
+	requestFailures int
+	ejections       int
+	ejectedUntil    time.Time // zero while the worker is not ejected
+	liveSince       time.Time // when the worker was last re-admitted
 }
 
 // NewChecker returns a checker with no workers. now is the clock; pass time.Now outside tests.
@@ -75,16 +94,16 @@ func (c *Checker) ReportFailure(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if t, ok := c.targets[id]; ok {
-		c.failLocked(t)
+		c.failLocked(t, &t.requestFailures)
 	}
 }
 
-// ReportSuccess records a completed request to worker id.
+// ReportSuccess records a completed request to worker id. Only a probe re-admits a worker.
 func (c *Checker) ReportSuccess(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if t, ok := c.targets[id]; ok {
-		c.succeedLocked(t)
+		t.requestFailures = 0
 	}
 }
 
@@ -106,23 +125,27 @@ func (c *Checker) probeAll(ctx context.Context) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			if err != nil {
-				c.failLocked(t)
+				c.failLocked(t, &t.probeFailures)
 			} else {
-				c.succeedLocked(t)
+				c.probeSucceededLocked(t)
 			}
 		})
 	}
 	wg.Wait()
 }
 
-// failLocked counts a failure and ejects at EjectAfter; failures while ejected are ignored.
-func (c *Checker) failLocked(t *target) {
+// failLocked adds one to failures, a counter of t, and ejects at EjectAfter; ignored while ejected.
+func (c *Checker) failLocked(t *target, failures *int) {
 	if !t.ejectedUntil.IsZero() {
 		return
 	}
-	t.failures++
-	if t.failures < c.cfg.EjectAfter {
+	*failures++
+	if *failures < c.cfg.EjectAfter {
 		return
+	}
+	// Each EjectMax the worker stayed live since re-admission takes one doubling off the period.
+	if t.ejections > 0 {
+		t.ejections = max(t.ejections-int(c.now().Sub(t.liveSince)/c.cfg.EjectMax), 0)
 	}
 	d := c.cfg.EjectFor
 	for range t.ejections {
@@ -133,19 +156,20 @@ func (c *Checker) failLocked(t *target) {
 	}
 	d = min(d, c.cfg.EjectMax)
 	t.ejections++
-	t.failures = 0
+	t.probeFailures, t.requestFailures = 0, 0
 	t.ejectedUntil = c.now().Add(d)
 	t.worker.SetLive(false)
 	log.Printf("health: ejected %s for %v", t.worker.ID(), d)
 }
 
-// succeedLocked resets the failure count and re-admits an ejected worker whose period is over.
-func (c *Checker) succeedLocked(t *target) {
-	t.failures = 0
+// probeSucceededLocked resets probe failures and re-admits an ejected worker whose period is over.
+func (c *Checker) probeSucceededLocked(t *target) {
+	t.probeFailures = 0
 	if t.ejectedUntil.IsZero() || c.now().Before(t.ejectedUntil) {
 		return
 	}
 	t.ejectedUntil = time.Time{}
+	t.liveSince = c.now()
 	t.worker.SetLive(true)
 	log.Printf("health: re-admitted %s", t.worker.ID())
 }

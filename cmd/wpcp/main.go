@@ -65,8 +65,11 @@ func main() {
 	if len(cfg.workers) == 0 {
 		log.Fatal("wpcp: -workers is required")
 	}
-	if cfg.sweep <= 0 || cfg.health.Interval <= 0 {
-		log.Fatal("wpcp: -sweep and -health-interval must be positive")
+	if cfg.sweep <= 0 {
+		log.Fatal("wpcp: -sweep must be positive")
+	}
+	if err := cfg.health.Validate(); err != nil {
+		log.Fatal("wpcp: ", err)
 	}
 	if err := run(cfg); err != nil {
 		log.Fatal("wpcp: ", err)
