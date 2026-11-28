@@ -61,6 +61,41 @@ func TestEjectsAfterConsecutiveFailures(t *testing.T) {
 	}
 }
 
+func TestProbeSuccessKeepsRequestFailures(t *testing.T) {
+	c, w, _, _ := setup()
+	c.ReportFailure("a")
+	c.ReportFailure("a")
+	c.probeAll(context.Background())
+	c.ReportFailure("a")
+	if live(w) {
+		t.Fatal("a successful probe cleared request failures")
+	}
+}
+
+func TestRequestSuccessKeepsProbeFailures(t *testing.T) {
+	c, w, p, _ := setup()
+	p.down.Store(true)
+	c.probeAll(context.Background())
+	c.probeAll(context.Background())
+	c.ReportSuccess("a")
+	c.probeAll(context.Background())
+	if live(w) {
+		t.Fatal("a successful request cleared probe failures")
+	}
+}
+
+func TestRequestSuccessDoesNotReadmit(t *testing.T) {
+	c, w, _, clk := setup()
+	for range 3 {
+		c.ReportFailure("a")
+	}
+	clk.advance(time.Minute)
+	c.ReportSuccess("a")
+	if live(w) {
+		t.Fatal("re-admitted without a successful probe")
+	}
+}
+
 func TestReadmitsAfterPeriodOnSuccessfulProbe(t *testing.T) {
 	c, w, p, clk := setup()
 	p.down.Store(true)
@@ -84,21 +119,62 @@ func TestReadmitsAfterPeriodOnSuccessfulProbe(t *testing.T) {
 	}
 }
 
+// ejectFor ejects w with request failures and checks it is re-admitted after exactly want.
+func ejectFor(t *testing.T, c *Checker, w *pool.Worker, clk *clock, want time.Duration) {
+	t.Helper()
+	for range 3 {
+		c.ReportFailure("a")
+	}
+	clk.advance(want - time.Millisecond)
+	c.probeAll(context.Background())
+	if live(w) {
+		t.Fatalf("re-admitted before %v", want)
+	}
+	clk.advance(time.Millisecond)
+	c.probeAll(context.Background())
+	if !live(w) {
+		t.Fatalf("not re-admitted after %v", want)
+	}
+}
+
 func TestEjectionPeriodDoublesUpToMax(t *testing.T) {
 	c, w, _, clk := setup()
 	for _, want := range []time.Duration{5 * time.Second, 10 * time.Second, 12 * time.Second, 12 * time.Second} {
-		for range 3 {
-			c.ReportFailure("a")
-		}
-		clk.advance(want - time.Millisecond)
-		c.probeAll(context.Background())
-		if live(w) {
-			t.Fatalf("re-admitted before %v", want)
-		}
-		clk.advance(time.Millisecond)
-		c.probeAll(context.Background())
-		if !live(w) {
-			t.Fatalf("not re-admitted after %v", want)
+		ejectFor(t, c, w, clk, want)
+	}
+}
+
+func TestEjectionPeriodStepsDownWhileLive(t *testing.T) {
+	c, w, _, clk := setup()
+	ejectFor(t, c, w, clk, 5*time.Second)
+	ejectFor(t, c, w, clk, 10*time.Second)
+	clk.advance(cfg.EjectMax - time.Millisecond) // short of one step: stays at 2 doublings
+	ejectFor(t, c, w, clk, 12*time.Second)
+	clk.advance(2 * cfg.EjectMax) // two steps: 3 doublings down to 1
+	ejectFor(t, c, w, clk, 10*time.Second)
+	clk.advance(3 * cfg.EjectMax) // three steps from 2 doublings stop at 0
+	ejectFor(t, c, w, clk, 5*time.Second)
+}
+
+func TestConfigValidate(t *testing.T) {
+	valid := cfg
+	valid.Interval = 2 * time.Second
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid config rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*Config){
+		"zero interval":            func(c *Config) { c.Interval = 0 },
+		"zero probe timeout":       func(c *Config) { c.ProbeTimeout = 0 },
+		"probe timeout = interval": func(c *Config) { c.ProbeTimeout = c.Interval },
+		"zero eject after":         func(c *Config) { c.EjectAfter = 0 },
+		"zero eject for":           func(c *Config) { c.EjectFor = 0 },
+		"zero eject max":           func(c *Config) { c.EjectMax = 0 },
+		"eject for above max":      func(c *Config) { c.EjectFor = c.EjectMax + time.Second },
+	} {
+		c := valid
+		mutate(&c)
+		if c.Validate() == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }
