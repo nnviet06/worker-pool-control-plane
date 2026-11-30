@@ -102,9 +102,10 @@ pitch changes. Knowing early is cheaper.
 
 ## Branch conventions
 
+- One branch per issue, named `<type>/<issue>-<slug>`: `fix/` for a bug, `feat/` for an
+  enhancement, e.g. `fix/6-health-ejection`. A branch is deleted after merge and never reused.
 - `chore/<name>`: tooling, CI, probes, docs without behaviour change.
-- `feat/<package>`: one package or one adapter per branch, with tests.
-- `exp/<n>-<name>`: one experiment per branch. Adds the script, the
+- `exp/<n>-<name>`: one experiment per branch, numbered by experiment, linked to its issue in the PR. Adds the script, the
   `make expN` target, the numbers into `experiments/<name>/README.md`, and
   the one-line verdict into design.md §8. Experiment 0 is the exception: no
   `make expN` target, scripts and numbers under `experiments/probe/`.
