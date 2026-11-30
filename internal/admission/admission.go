@@ -5,6 +5,7 @@ package admission
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -95,6 +96,8 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 		c.mu.Unlock()
 		return nil, &RejectError{queue.ReasonQueueFull}
 	}
+	// A free slot may be usable by this request even though the queue was not empty.
+	c.dispatchLocked()
 	c.mu.Unlock()
 
 	select {
@@ -172,25 +175,34 @@ func (c *Controller) dispatchLocked() {
 	for _, d := range c.queue.Sweep(c.now()) {
 		d.Value.finish(result{err: &RejectError{d.Reason}})
 	}
+	var skipped []*waiter
 	for c.inFlight < limiter.Effective(c.limiter.Limit(), live, slots) {
 		wt, ok := c.queue.Pop()
 		if !ok {
-			return
+			break
 		}
 		if wt.cancelled() {
 			continue
 		}
 		w, err := c.picker.PickAvoiding(wt.class, wt.avoid)
 		if err != nil {
-			// State changed since Live, or only the avoided worker is free; try again next tick.
+			if wt.avoid != nil && errors.Is(err, picker.ErrNoSlot) {
+				// A failover whose only free slot is on the worker it failed on lets the rest pass.
+				skipped = append(skipped, wt)
+				continue
+			}
+			// State changed since Live; try again next tick.
 			c.queue.PushFront(wt, wt.enqueued, wt.deadline)
-			return
+			break
 		}
 		if wt.finish(result{w: w}) {
 			c.inFlight++
 		} else {
 			w.Release(wt.class)
 		}
+	}
+	for _, wt := range slices.Backward(skipped) {
+		c.queue.PushFront(wt, wt.enqueued, wt.deadline)
 	}
 }
 
