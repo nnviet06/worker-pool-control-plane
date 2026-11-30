@@ -101,11 +101,14 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 	case r := <-wt.ready:
 		return r.w, r.err
 	case <-ctx.Done():
-		if !wt.cancel() {
-			// Dispatch decided first; give back the slot if it got one.
-			if r := <-wt.ready; r.w != nil {
-				c.Release(r.w, class)
-			}
+		if wt.cancel() {
+			// Free the place at once, so a request whose client left never counts as queued.
+			c.mu.Lock()
+			c.queue.RemoveFunc(func(x *waiter) bool { return x == wt })
+			c.mu.Unlock()
+		} else if r := <-wt.ready; r.w != nil {
+			// Dispatch decided first; give back the slot it got.
+			c.Release(r.w, class)
 		}
 		return nil, ctx.Err()
 	}
