@@ -3,6 +3,7 @@
 package queue
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -117,6 +118,19 @@ func (q *Queue[T]) DropAll() []T {
 	}
 	q.entries = nil
 	return vs
+}
+
+// RemoveFunc removes the first entry for which match returns true and reports whether it found one.
+func (q *Queue[T]) RemoveFunc(match func(T) bool) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i, e := range q.entries {
+		if match(e.v) {
+			q.entries = slices.Delete(q.entries, i, i+1)
+			return true
+		}
+	}
+	return false
 }
 
 // Len returns the number of waiting entries.

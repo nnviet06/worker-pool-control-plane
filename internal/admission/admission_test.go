@@ -217,6 +217,94 @@ func TestCancelledWaiterLeavesNoSlotBehind(t *testing.T) {
 	}
 }
 
+// failoverAsync starts AcquireFront avoiding failed and waits until it is queued.
+func failoverAsync(t *testing.T, c *Controller, failed *pool.Worker) <-chan outcome {
+	t.Helper()
+	before := c.Stats().Queued
+	ch := make(chan outcome, 1)
+	go func() {
+		w, err := c.AcquireFront(context.Background(), "x", t0.Add(time.Minute), failed)
+		ch <- outcome{w, err}
+	}()
+	waitFor(t, func() bool { return c.Stats().Queued > before })
+	return ch
+}
+
+func receive(t *testing.T, ch <-chan outcome) outcome {
+	t.Helper()
+	select {
+	case got := <-ch:
+		return got
+	case <-time.After(2 * time.Second):
+		t.Fatal("no outcome within 2s")
+		return outcome{}
+	}
+}
+
+// holdBoth fills two cap-1 workers and returns the requests held on a and on b.
+func holdBoth(t *testing.T, c *Controller, a *pool.Worker) (onA, onB *pool.Worker) {
+	t.Helper()
+	w1, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	w2, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	if w1 == a {
+		return w1, w2
+	}
+	return w2, w1
+}
+
+func TestFailoverStuckAtHeadLetsOthersPass(t *testing.T) {
+	a, b := pool.NewWorker("a", 1), pool.NewWorker("b", 1)
+	c := newController(newClock(), 2, a, b)
+	onA, onB := holdBoth(t, c, a)
+	failover := failoverAsync(t, c, a)
+	behind := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
+
+	c.Release(onA, "x")
+	if got := receive(t, behind); got.err != nil || got.w != a {
+		t.Fatalf("request behind the failover got %v, %v; want worker a", got.w, got.err)
+	}
+	if q := c.Stats().Queued; q != 1 {
+		t.Fatalf("queued = %d, want the failover still waiting", q)
+	}
+	c.Release(onB, "x")
+	if got := receive(t, failover); got.err != nil || got.w != b {
+		t.Fatalf("failover got %v, %v; want worker b", got.w, got.err)
+	}
+}
+
+func TestArrivalBehindStuckFailoverRunsAtOnce(t *testing.T) {
+	a, b := pool.NewWorker("a", 1), pool.NewWorker("b", 1)
+	c := newController(newClock(), 2, a, b)
+	onA, _ := holdBoth(t, c, a)
+	failoverAsync(t, c, a)
+	c.Release(onA, "x")
+
+	arrival := make(chan outcome, 1)
+	go func() {
+		w, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+		arrival <- outcome{w, err}
+	}()
+	if got := receive(t, arrival); got.err != nil || got.w != a {
+		t.Fatalf("arrival got %v, %v; want the free worker a", got.w, got.err)
+	}
+}
+
+func TestCancelledWaiterFreesItsQueuePlace(t *testing.T) {
+	c := newController(newClock(), 1, pool.NewWorker("a", 1))
+	c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	ctx, cancel := context.WithCancel(context.Background())
+	queued := acquireAsync(t, ctx, c, t0.Add(time.Minute))
+
+	cancel()
+	<-queued
+	if q := c.Stats().Queued; q != 0 {
+		t.Fatalf("queued = %d after the client left", q)
+	}
+	if _, err := c.Acquire(ctx, "x", t0.Add(time.Minute)); reason(err) == queue.ReasonQueueFull {
+		t.Fatal("rejected as queue_full by a place the gone client still held")
+	}
+}
+
 func TestConcurrentAcquireNeverExceedsLimit(t *testing.T) {
 	c := newController(newClock(), 1000, pool.NewWorker("a", 2), pool.NewWorker("b", 2))
 	var running, peak atomic.Int32

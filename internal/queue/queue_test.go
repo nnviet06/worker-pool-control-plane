@@ -30,6 +30,22 @@ func TestFIFO(t *testing.T) {
 	}
 }
 
+func TestRemoveFuncTakesFirstMatchOnly(t *testing.T) {
+	q := New[string](Config{Capacity: 4})
+	for _, v := range []string{"a", "b", "c", "b"} {
+		q.Push(v, t0, t0.Add(time.Minute))
+	}
+	if !q.RemoveFunc(func(v string) bool { return v == "b" }) {
+		t.Fatal("present entry not found")
+	}
+	if q.RemoveFunc(func(v string) bool { return v == "z" }) {
+		t.Fatal("absent entry reported as removed")
+	}
+	if got := popAll(q); !slices.Equal(got, []string{"a", "c", "b"}) {
+		t.Fatalf("pop order = %v", got)
+	}
+}
+
 func TestPushRejectsWhenFull(t *testing.T) {
 	q := New[string](Config{Capacity: 1})
 	if !q.Push("a", t0, t0.Add(time.Minute)) {
