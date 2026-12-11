@@ -165,6 +165,9 @@ func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 		}
 	}
 	line := probelog.Case{Type: probelog.TypeCase, Exp: r.cfg.exp, Round: round, Case: c.name}
+	if err := r.checkSets(ctx, c, &line); err != nil {
+		return err
+	}
 	swap0, swapErr := vmSwapIn(ctx, r.cfg.containerA)
 	r.host.reset()
 	line.Start = time.Now()
@@ -245,6 +248,34 @@ func (r *runner) moveB(ctx context.Context, set string) error {
 		return fmt.Errorf("docker update %s: %v: %s", r.cfg.containerB, err, out)
 	}
 	return nil
+}
+
+// checkSets reads both cpusets back from Docker into line and stops the run if A is off its set
+// or B is not where the case put it.
+func (r *runner) checkSets(ctx context.Context, c caseSpec, line *probelog.Case) error {
+	var err error
+	if line.CpusetA, err = cpuset(ctx, r.cfg.containerA); err != nil {
+		return err
+	}
+	if line.CpusetB, err = cpuset(ctx, r.cfg.containerB); err != nil {
+		return err
+	}
+	if line.CpusetA != r.cfg.setA {
+		return fmt.Errorf("case %s: A on cpuset %q, want %q", c.name, line.CpusetA, r.cfg.setA)
+	}
+	if c.bSet != "" && line.CpusetB != c.bSet {
+		return fmt.Errorf("case %s: B on cpuset %q, want %q", c.name, line.CpusetB, c.bSet)
+	}
+	return nil
+}
+
+// cpuset returns the cpuset Docker holds for a container.
+func cpuset(ctx context.Context, container string) (string, error) {
+	out, err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.HostConfig.CpusetCpus}}", container).Output()
+	if err != nil {
+		return "", fmt.Errorf("docker inspect %s: %w", container, err)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // write appends one JSON line; the first error is kept and returned at the end of the run.

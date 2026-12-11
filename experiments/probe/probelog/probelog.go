@@ -56,6 +56,8 @@ type Case struct {
 	Case            string    `json:"case"`
 	Start           time.Time `json:"start"`
 	End             time.Time `json:"end"`
+	CpusetA         string    `json:"cpuset_a"` // read back from Docker, not the intended value
+	CpusetB         string    `json:"cpuset_b"`
 	SwapInPages     int64     `json:"swap_in_pages"`
 	HostSamples     int       `json:"host_samples"`
 	HostPagesInMean float64   `json:"host_pages_in_mean"`

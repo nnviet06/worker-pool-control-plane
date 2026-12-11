@@ -14,6 +14,7 @@ import (
 	"os"
 	"slices"
 	"text/tabwriter"
+	"time"
 
 	"github.com/nnviet06/worker-pool-control-plane/experiments/probe/probelog"
 )
@@ -46,7 +47,11 @@ func runMain(in string, th thresholds, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	groups := groupMeasured(reqs)
+	timeout, err := time.ParseDuration(run.Timeout)
+	if err != nil {
+		return fmt.Errorf("run line timeout %q: %w", run.Timeout, err)
+	}
+	groups := groupMeasured(reqs, float64(timeout)/float64(time.Millisecond))
 	order := caseOrder(run.Exp)
 	fmt.Fprintf(w, "exp %s, model %s, %d rounds\n\n", run.Exp, run.Model, run.Rounds)
 	printGroups(w, groups, order)
@@ -153,7 +158,7 @@ func hasCases(groups map[key]*group, names ...string) bool {
 
 func printGroups(w io.Writer, groups map[key]*group, order []string) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "round\tcase\tclass\tvalid\ttimeout\tinvalid\tmedian ms\tprompt ms\teval ms")
+	fmt.Fprintln(tw, "round\tcase\tclass\tused\ttimeout\tinvalid\tmedian ms\tprompt ms\teval ms")
 	for _, k := range sortedKeys(groups, order) {
 		g := groups[k]
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%d/%d\t%d\t%d\t%.0f\t%.0f\t%.0f\n", k.round, k.cas, k.class,
@@ -171,9 +176,9 @@ func printCases(w io.Writer, cases []probelog.Case, order []string) {
 		return slices.Index(order, a.Case) - slices.Index(order, b.Case)
 	})
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "round\tcase\tVM swap-in pages\thost page-ins/s mean\tmax\thost avail min MB")
+	fmt.Fprintln(tw, "round\tcase\tcpuset A\tcpuset B\tVM swap-in pages\thost page-ins/s mean\tmax\thost avail min MB")
 	for _, c := range cases {
-		fmt.Fprintf(tw, "%d\t%s\t%d\t%.0f\t%.0f\t%.0f\n", c.Round, c.Case, c.SwapInPages,
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%d\t%.0f\t%.0f\t%.0f\n", c.Round, c.Case, c.CpusetA, c.CpusetB, c.SwapInPages,
 			c.HostPagesInMean, c.HostPagesInMax, c.HostAvailMinMB)
 	}
 	tw.Flush()

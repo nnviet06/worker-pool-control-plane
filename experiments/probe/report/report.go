@@ -40,7 +40,9 @@ func (g *group) measurable(minValid float64) bool {
 }
 
 // groupMeasured sorts measured requests into groups; warm-up and background lines are skipped.
-func groupMeasured(reqs []probelog.Request) map[key]*group {
+// A timeout in the 0a same-set case counts as a latency of timeoutMs, a lower bound: there a
+// timeout is the absence of isolation, not a broken request. Elsewhere it counts against the case.
+func groupMeasured(reqs []probelog.Request, timeoutMs float64) map[key]*group {
 	groups := map[key]*group{}
 	for _, q := range reqs {
 		if q.Role != probelog.RoleMeasured {
@@ -56,6 +58,9 @@ func groupMeasured(reqs []probelog.Request) map[key]*group {
 		switch {
 		case q.Status == probelog.StatusTimeout:
 			g.timeouts++
+			if q.Case == probelog.CaseSame && timeoutMs > 0 {
+				g.lat = append(g.lat, timeoutMs)
+			}
 		case !q.Valid():
 			g.invalid++
 		default:
