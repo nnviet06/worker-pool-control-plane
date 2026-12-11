@@ -1,5 +1,6 @@
 // Per-round medians, slowdowns and the pass criteria of experiments 0a and 0b.
 // Every slowdown divides by the baseline of the same round, so drift between rounds stays out.
+// Latency is wall-clock at the runner; a value may be only a lower bound (see val).
 package main
 
 import (
@@ -31,7 +32,25 @@ type key struct {
 // group holds the measured requests of one round, case and class.
 type group struct {
 	attempted, timeouts, invalid int
-	lat, prompt, eval            []float64 // valid requests only
+	bounded                      int       // timeouts entered in lat as the timeout itself
+	lat, prompt, eval            []float64 // lat: wall-clock; prompt, eval: Ollama, diagnosis only
+}
+
+// val is a median, slowdown or pair total. When lower is set the true value is at least v: it
+// came from a median that timeouts reach, so it must never be read as an exact number.
+type val struct {
+	v     float64
+	lower bool
+}
+
+// med returns the median of lat, marked lower when a timeout entry sits at a median position.
+func (g *group) med() val {
+	n, k := len(g.lat), g.bounded
+	lower := k >= (n+1)/2
+	if n%2 == 0 {
+		lower = k >= n/2
+	}
+	return val{median(g.lat), lower && k > 0}
 }
 
 // measurable reports whether enough of the group's requests are valid to use its median.
@@ -40,8 +59,8 @@ func (g *group) measurable(minValid float64) bool {
 }
 
 // groupMeasured sorts measured requests into groups; warm-up and background lines are skipped.
-// A timeout in the 0a same-set case counts as a latency of timeoutMs, a lower bound: there a
-// timeout is the absence of isolation, not a broken request. Elsewhere it counts against the case.
+// In a bounded case (probelog.Bounded) a timeout counts as a latency of timeoutMs, a lower bound:
+// there it is extreme contention, not a broken request. Elsewhere it counts against the case.
 func groupMeasured(reqs []probelog.Request, timeoutMs float64) map[key]*group {
 	groups := map[key]*group{}
 	for _, q := range reqs {
@@ -58,13 +77,14 @@ func groupMeasured(reqs []probelog.Request, timeoutMs float64) map[key]*group {
 		switch {
 		case q.Status == probelog.StatusTimeout:
 			g.timeouts++
-			if q.Case == probelog.CaseSame && timeoutMs > 0 {
+			if probelog.Bounded(q.Case) && timeoutMs > 0 {
 				g.lat = append(g.lat, timeoutMs)
+				g.bounded++
 			}
 		case !q.Valid():
 			g.invalid++
 		default:
-			g.lat = append(g.lat, q.LatencyMs())
+			g.lat = append(g.lat, q.WallMs)
 			g.prompt = append(g.prompt, q.PromptMs)
 			g.eval = append(g.eval, q.EvalMs)
 		}
@@ -115,57 +135,116 @@ func rounds(groups map[key]*group) []int {
 	return rs
 }
 
-// slowdowns returns, per round, the median latency of class in cas over its median in base.
-func slowdowns(groups map[key]*group, rs []int, cas, base, class string, minValid float64) ([]float64, error) {
-	out := make([]float64, 0, len(rs))
+// slowdowns returns, per round, the median latency of class in cas over its median in base. The
+// base cases run alone and are never bounded, so a ratio is a lower bound exactly when cas is.
+func slowdowns(groups map[key]*group, rs []int, cas, base, class string, minValid float64) ([]val, error) {
+	out := make([]val, 0, len(rs))
 	for _, r := range rs {
 		for _, c := range []string{cas, base} {
 			if !groups[key{r, c, class}].measurable(minValid) {
 				return nil, fmt.Errorf("round %d case %s class %s has too few valid requests", r, c, class)
 			}
 		}
-		out = append(out, median(groups[key{r, cas, class}].lat)/median(groups[key{r, base, class}].lat))
+		num, den := groups[key{r, cas, class}].med(), groups[key{r, base, class}].med()
+		out = append(out, val{num.v / den.v, num.lower})
 	}
 	return out, nil
 }
 
-type verdictClass0a struct {
-	class       string
-	cross, same []float64
-	pass        bool
+// outcome of a verdict or of comparing two ranges.
+type outcome string
+
+const (
+	pass         outcome = "pass"
+	fail         outcome = "fail"
+	inconclusive outcome = "inconclusive"
+)
+
+func minOf(xs []val) float64 { return slices.Min(values(xs)) }
+func maxOf(xs []val) float64 { return slices.Max(values(xs)) }
+func anyLower(xs []val) bool { return slices.ContainsFunc(xs, func(x val) bool { return x.lower }) }
+
+func values(xs []val) []float64 {
+	out := make([]float64, len(xs))
+	for i, x := range xs {
+		out[i] = x.v
+	}
+	return out
 }
 
-// verdict0a applies the 0a criterion to each class; 0a passes only if both classes pass.
-// A class passes when its lowest same-set slowdown reaches the floor, lies above every cross-set
-// slowdown, and its excess over 1 is at least ratio times the highest cross-set excess.
-func verdict0a(groups map[key]*group, rs []int, th thresholds) ([]verdictClass0a, bool, error) {
+// apart compares the min–max ranges of a and b over rounds: pass when they are apart, fail when
+// they overlap, inconclusive when a lower bound is involved and does not settle it. A range with
+// lower bounds can only be shown to lie above the other, and never when both have them.
+func apart(a, b []val) outcome {
+	la, lb := anyLower(a), anyLower(b)
+	switch {
+	case !la && !lb:
+		if maxOf(a) < minOf(b) || maxOf(b) < minOf(a) {
+			return pass
+		}
+		return fail
+	case la && !lb && minOf(a) > maxOf(b), lb && !la && minOf(b) > maxOf(a):
+		return pass
+	}
+	return inconclusive
+}
+
+type verdictClass0a struct {
+	class       string
+	cross, same []val
+	result      outcome
+}
+
+// verdict0a applies the 0a criterion to each class. A class passes when its lowest same-set
+// slowdown reaches the floor, lies above every cross-set slowdown, and its excess over 1 is at
+// least ratio times the highest cross-set excess. Each condition only gets easier as same grows,
+// so lower bounds that meet it pass; lower bounds that miss it are inconclusive, not a fail.
+// 0a passes when both classes pass and fails when either fails.
+func verdict0a(groups map[key]*group, rs []int, th thresholds) ([]verdictClass0a, outcome, error) {
 	var out []verdictClass0a
-	all := true
+	results := map[outcome]bool{}
 	for _, class := range []string{probelog.Prefill, probelog.Decode} {
 		cross, err := slowdowns(groups, rs, probelog.CaseCross, probelog.CaseAlone, class, th.minValid)
 		if err != nil {
-			return nil, false, err
+			return nil, inconclusive, err
 		}
 		same, err := slowdowns(groups, rs, probelog.CaseSame, probelog.CaseAlone, class, th.minValid)
 		if err != nil {
-			return nil, false, err
+			return nil, inconclusive, err
 		}
-		minSame, maxCross := slices.Min(same), slices.Max(cross)
-		pass := minSame >= th.sameFloor && minSame > maxCross && minSame-1 >= th.ratio*(maxCross-1)
-		out = append(out, verdictClass0a{class: class, cross: cross, same: same, pass: pass})
-		all = all && pass
+		minSame, maxCross := minOf(same), maxOf(cross)
+		r := fail
+		switch {
+		case minSame >= th.sameFloor && minSame > maxCross && minSame-1 >= th.ratio*(maxCross-1):
+			r = pass
+		case anyLower(same):
+			r = inconclusive
+		}
+		out = append(out, verdictClass0a{class: class, cross: cross, same: same, result: r})
+		results[r] = true
 	}
-	return out, all, nil
+	switch {
+	case results[fail]:
+		return out, fail, nil
+	case results[inconclusive]:
+		return out, inconclusive, nil
+	}
+	return out, pass, nil
 }
 
 type verdictResult0b struct {
-	spp, spd, sdp, sdd []float64 // s[a][b]: a measured next to b, per round
-	pp, pd, dd         []float64 // pair totals per round (design §5)
-	pdVsPP, pdVsDD     bool      // p+d range apart from that same-class range
+	spp, spd, sdp, sdd []val   // s[a][b]: a measured next to b, per round
+	pp, pd, dd         []val   // pair totals per round (design §5)
+	pdVsPP, pdVsDD     outcome // p+d range against that same-class range
+	result             outcome
 }
 
+// add sums two values; the sum is a lower bound when either part is.
+func add(a, b val) val { return val{a.v + b.v, a.lower || b.lower} }
+
 // verdict0b computes the four entries and three pair totals per round. 0b passes when the p+d
-// range over rounds does not overlap the p+p range or the d+d range.
+// range is apart from the p+p range or from the d+d range, fails when it overlaps both, and is
+// inconclusive otherwise.
 func verdict0b(groups map[key]*group, rs []int, minValid float64) (verdictResult0b, error) {
 	var v verdictResult0b
 	var err error
@@ -183,18 +262,20 @@ func verdict0b(groups map[key]*group, rs []int, minValid float64) (verdictResult
 		return v, err
 	}
 	for i := range rs {
-		v.pp = append(v.pp, 2*v.spp[i])
-		v.pd = append(v.pd, v.spd[i]+v.sdp[i])
-		v.dd = append(v.dd, 2*v.sdd[i])
+		v.pp = append(v.pp, add(v.spp[i], v.spp[i]))
+		v.pd = append(v.pd, add(v.spd[i], v.sdp[i]))
+		v.dd = append(v.dd, add(v.sdd[i], v.sdd[i]))
 	}
-	v.pdVsPP = apart(v.pd, v.pp)
-	v.pdVsDD = apart(v.pd, v.dd)
+	v.pdVsPP, v.pdVsDD = apart(v.pd, v.pp), apart(v.pd, v.dd)
+	switch {
+	case v.pdVsPP == pass || v.pdVsDD == pass:
+		v.result = pass
+	case v.pdVsPP == fail && v.pdVsDD == fail:
+		v.result = fail
+	default:
+		v.result = inconclusive
+	}
 	return v, nil
-}
-
-// apart reports whether the min–max ranges of a and b do not overlap.
-func apart(a, b []float64) bool {
-	return slices.Max(a) < slices.Min(b) || slices.Max(b) < slices.Min(a)
 }
 
 // reuseFlags counts valid measured prefills whose prompt time is below frac of the median prompt

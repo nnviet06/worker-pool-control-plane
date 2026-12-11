@@ -51,7 +51,7 @@ func main() {
 	flag.IntVar(&cfg.rounds, "rounds", 3, "rounds; case order rotates every round")
 	flag.IntVar(&cfg.n, "n", 10, "measured requests per class per case (0a) or per case (0b)")
 	flag.IntVar(&cfg.warmup, "warmup", 3, "unmeasured requests at the start of each case")
-	flag.DurationVar(&cfg.timeout, "timeout", 120*time.Second, "per-request timeout")
+	flag.DurationVar(&cfg.timeout, "timeout", 60*time.Second, "per-request timeout")
 	flag.StringVar(&cfg.urlA, "a", "http://127.0.0.1:11434", "worker A")
 	flag.StringVar(&cfg.urlB, "b", "http://127.0.0.1:11435", "worker B")
 	flag.StringVar(&cfg.containerA, "a-container", "ollama-a", "container of worker A, read for VM swap-ins")
@@ -157,8 +157,9 @@ func run(ctx context.Context, cfg config) error {
 	return r.encErr
 }
 
-// runCase starts the background loops, sends warm-up then measured requests to A one at a time,
-// stops the loops and writes the case line.
+// runCase sends the warm-up requests to A, starts the background loops, sends the measured
+// requests to A one at a time, stops the loops and writes the case line. Warm-up runs before the
+// loops: it brings the model back into RAM and must not itself be held up by contention.
 func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	fmt.Fprintf(os.Stderr, "round %d case %s\n", round, c.name)
 	if err := r.waitIdle(ctx); err != nil {
@@ -177,6 +178,9 @@ func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	r.host.reset()
 	line.Start = time.Now()
 
+	for i := range r.cfg.warmup {
+		r.send(ctx, round, c.name, probelog.RoleWarmup, c.measured[i%len(c.measured)])
+	}
 	bgCtx, stopBg := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	for _, class := range c.bgA {
@@ -185,8 +189,11 @@ func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	for _, class := range c.bgB {
 		wg.Go(func() { r.loop(bgCtx, round, c.name, "b", r.cfg.urlB, class) })
 	}
-	for i := range r.cfg.warmup {
-		r.send(ctx, round, c.name, probelog.RoleWarmup, c.measured[i%len(c.measured)])
+	if len(c.bgA)+len(c.bgB) > 0 {
+		select { // let every loop have its first request in flight before measuring
+		case <-ctx.Done():
+		case <-time.After(loopSettle):
+		}
 	}
 	timeouts := map[string]int{}
 	for range r.cfg.n {
@@ -215,10 +222,12 @@ func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	return nil
 }
 
-// settled reports whether a class in the 0a same-set case has more than n/2 timeouts: its median
-// is then at least the timeout whatever the remaining requests do, so they are skipped.
+const loopSettle = 2 * time.Second
+
+// settled reports whether a class in a bounded case has more than n/2 timeouts: its median is then
+// at least the timeout whatever the remaining requests do, so they are skipped.
 func settled(cas string, timeouts, n int) bool {
-	return cas == probelog.CaseSame && timeouts > n/2
+	return probelog.Bounded(cas) && timeouts > n/2
 }
 
 // send makes one request to A, writes it, prints a progress line and returns it.
@@ -229,7 +238,7 @@ func (r *runner) send(ctx context.Context, round int, cas, role, class string) p
 		return rec
 	}
 	r.write(rec)
-	fmt.Fprintf(os.Stderr, "  %-8s %-7s %7.0f ms %s %s\n", role, class, rec.LatencyMs(), rec.Status, rec.Invalid)
+	fmt.Fprintf(os.Stderr, "  %-8s %-7s %7.0f ms %s %s\n", role, class, rec.WallMs, rec.Status, rec.Invalid)
 	return rec
 }
 
@@ -259,8 +268,8 @@ func (r *runner) waitIdle(ctx context.Context) error {
 	return fmt.Errorf("workers not idle: %s", busy)
 }
 
-// busy says what keeps the workers from idle, or returns "" when CPU is low and A answers a
-// one-token request fast. B is checked only in 0a; in 0b it is stopped.
+// busy says what keeps the workers from idle, or returns "" when CPU is low and each worker answers
+// a one-token request fast. B is checked only in 0a; in 0b it is stopped.
 func (r *runner) busy(ctx context.Context) (string, error) {
 	args := []string{"stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}}", r.cfg.containerA}
 	if r.cfg.exp == "0a" {
@@ -283,12 +292,22 @@ func (r *runner) busy(ctx context.Context) (string, error) {
 			return fmt.Sprintf("%s at %.0f%% CPU", f[0], cpu), nil
 		}
 	}
-	d, err := ping(ctx, r.client, r.cfg.urlA, r.cfg.model)
-	if err != nil {
-		return "A: " + err.Error(), nil
+	workers := map[string]string{"A": r.cfg.urlA}
+	if r.cfg.exp == "0a" {
+		workers["B"] = r.cfg.urlB // also brings B's memory back before it runs next to A
 	}
-	if d > idlePing {
-		return fmt.Sprintf("A answered a one-token request in %v", d.Round(time.Millisecond)), nil
+	for _, name := range []string{"A", "B"} {
+		url, ok := workers[name]
+		if !ok {
+			continue
+		}
+		d, err := ping(ctx, r.client, url, r.cfg.model)
+		if err != nil {
+			return name + ": " + err.Error(), nil
+		}
+		if d > idlePing {
+			return fmt.Sprintf("%s answered a one-token request in %v", name, d.Round(time.Millisecond)), nil
+		}
 	}
 	return "", nil
 }

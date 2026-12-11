@@ -85,8 +85,16 @@ type Request struct {
 	Invalid      string    `json:"invalid,omitempty"`
 }
 
-// LatencyMs is the worker-side latency: prefill phase plus decode phase (design §5).
-func (r Request) LatencyMs() float64 { return r.PromptMs + r.EvalMs }
+// Bounded reports whether a timeout in the case counts as a latency of at least the timeout: the
+// cases where A shares its cores or its other slot, so a timeout is extreme contention there, not
+// a broken request.
+func Bounded(cas string) bool {
+	switch cas {
+	case CaseSame, CasePP, CasePD, CaseDP, CaseDD:
+		return true
+	}
+	return false
+}
 
 // Valid reports whether the request finished and passed the shape checks.
 func (r Request) Valid() bool { return r.Status == StatusOK && r.Invalid == "" }

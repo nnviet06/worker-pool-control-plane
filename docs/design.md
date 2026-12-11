@@ -72,9 +72,10 @@ numbers; the manifests exist to prove the discovery path.
 **k6.** Generates load and records client-observed latency, success rate and
 goodput. Every client-side number comes from k6 output: the end-of-test
 summary for experiments 2 and 3, the time series for experiment 1.
-Experiment 0 and `calibrate` measure the worker itself and take their
-numbers from the timings the worker reports (§5, §8). No published number
-comes from the proxy's own metrics.
+Experiment 0 and `calibrate` measure the worker itself, with wall-clock
+latency taken by their own client; the timings the worker reports are kept
+for diagnosis only (§5, §8). No published number comes from the proxy's own
+metrics.
 
 ---
 
@@ -422,15 +423,16 @@ Ollama reuses the context of an earlier prompt with the same prefix, and a
 repeated prompt would report a `prompt_eval_duration` near zero. Experiment
 0 follows the same rule.
 
-Where the worker reports server-side timings, `calibrate` uses them instead
-of end-to-end latency, so HTTP and adapter overhead do not blur the ratio.
-Ollama returns `prompt_eval_duration` (prefill phase) and `eval_duration`
-(decode phase) in every response. The table entry for a class is computed on
-the **sum** of the two phases of that class's request; the per-phase ratios
-are reported alongside for diagnosis only. A class is not mapped to a single
-phase, because every request has both phases and the table is indexed by
-class, not by phase. End-to-end latency is the fallback for adapters that
-report nothing finer.
+`calibrate` measures wall-clock latency at its own client, not the timings
+the worker reports. Ollama returns `prompt_eval_duration` (prefill phase) and
+`eval_duration` (decode phase), but they leave out the time a request waits
+inside the worker for the other slot: `llama-server` processes one prompt at a
+time. In the experiment 0 smoke run a `prefill` next to a `prefill` loop
+reported 4.2 s of prompt time and took 8.5 s on the clock, against 4.2 s for
+both alone. The client sees the clock, so the table does too. Client overhead
+on localhost was about 10 ms per request and is the same in every case. The
+two phases are recorded per request and their ratios reported for diagnosis
+only; the table is indexed by class, not by phase.
 
 Two preconditions, otherwise calibrate measures queueing rather than
 interference:
@@ -637,7 +639,7 @@ from there.
 | # | Question | Setup | Metric | Pass |
 |---|---|---|---|---|
 | 0a | Does a core set actually isolate workers on this hardware? | A alone on core set 1; A on set 1 with B looping on set 2; A and B on set 1 | latency of A in each case, repeated runs | for both classes, the lowest same-set slowdown is at least 1.2, above the highest cross-set slowdown, and at least twice its excess over 1 (Experiment 0 protocol below); if not, the worker cannot demonstrate interference on this machine and the candidate is switched |
-| 0b | Does the cost of sharing a worker differ between class pairs? | call Ollama directly, random prompt prefix (§5): `prefill` alone and `decode` alone, then each with a loop of `prefill` in the second slot, then each with a loop of `decode` | the four table entries on the sum of both phases (§5), the three pair totals `p+p`, `p+d`, `d+d`, and their run-to-run spread; per-phase ratios for diagnosis | the range of `p+d` over rounds does not overlap the range of `p+p` or of `d+d`, and the report names which (§5: the cross total against a same-class total is the signal); if it overlaps both, experiment 3 cannot win and the pitch changes now, before any placement work |
+| 0b | Does the cost of sharing a worker differ between class pairs? | call Ollama directly, random prompt prefix (§5): `prefill` alone and `decode` alone, then each with a loop of `prefill` in the second slot, then each with a loop of `decode` | the four table entries on wall-clock latency (§5), the three pair totals `p+p`, `p+d`, `d+d`, and their run-to-run spread; per-phase ratios for diagnosis | the range of `p+d` over rounds does not overlap the range of `p+p` or of `d+d`, and the report names which (§5: the cross total against a same-class total is the signal); if it overlaps both, experiment 3 cannot win and the pitch changes now, before any placement work |
 | 1 | What happens when a worker dies mid-load? | steady load; at T stop one worker (run once with process stop of the Ollama container, not the adapter; once with network partition) | success rate over the run, time until goodput recovers, from k6 time series | success rate of `safe_to_failover` requests stays near 100%; recovery bounded by health interval plus ejection threshold |
 | 2a | Does admission control protect goodput under overload? | single class, offered load at 3× capacity; bounded queue with deadline drop vs pass-through (experiment-only configuration: very large queue capacity, `max_queue_wait` and deadline drop disabled, cap still enforced) | goodput, client timeouts, p99 of admitted requests | with admission, goodput does not collapse and admitted p99 stays under the class deadline; without it, timeouts dominate |
 | 2b | Does the gradient limiter add anything over a fixed limit on this pool? | mixed classes with the strongest interference pair from calibrate, queue fixed; gradient limiter vs static limit = sum of caps | goodput, p99 per class | gradient beats static by a margin outside noise, or the result is "no gain on a pool with a known hard cap", which §4 predicts and which is reported as such |
@@ -655,21 +657,29 @@ results are recorded in `experiments/probe/README.md`.
 Fixed before measuring. The thresholds are chosen, not derived from data.
 
 - **Requests.** `prefill`: about 900 prompt tokens, `num_predict` 1. `decode`: about 20 prompt
-  tokens, `num_predict` 200. A random prefix starts every prompt. Latency is
-  `prompt_eval_duration + eval_duration` as Ollama reports it.
+  tokens, `num_predict` 200. A random prefix starts every prompt. Latency is wall-clock at the
+  runner (§5); Ollama's two phase timings are recorded per request for diagnosis only.
 - **Validity.** A request is invalid when a `decode` returns fewer than 200 tokens or a prompt
-  length is off its class. A `prefill` whose prompt time is under 10% of the round's alone median is
-  flagged as prompt reuse. Timeout 120 s per request. A case with under 80% valid requests is not
-  measurable and is reported as such, except in the 0a same-set case, where a timeout counts as a
-  latency of 120 s (a lower bound): there it is the absence of isolation, not a broken request.
-  Once a class has more than half its requests of a round timed out in that case, its median is
-  settled at 120 s or more, and its remaining requests of the round are skipped.
-- **Cases.** Before each case both workers must be idle: CPU under 5% and a one-token request to A
-  answered in under 2 s, checked for up to a minute; otherwise the run stops, so a request cut off
-  by a timeout cannot run on into the next case. Each case starts with 3 unmeasured requests. A
-  background loop keeps exactly one request in flight, starts before the first warm-up and stops
-  after the last measured request, so Ollama never queues internally (§5). Case order rotates
-  every round.
+  length is off its class. A `prefill` whose prompt time is under 10% of the round's alone median
+  is flagged as prompt reuse. Timeout 60 s per request, about 6 times the slowest uncontended
+  request. A case with under 80% valid requests is not measurable and is reported as such.
+- **Bounded cases.** In the 0a same-set case and in the four 0b cases with a background loop, a
+  timeout is extreme contention, not a broken request: it counts as a latency of 60 s, and a median
+  that a timeout reaches is only a lower bound. Once a class has more than half its requests of a
+  round timed out in such a case, its median is settled and the remaining requests of the round
+  are skipped.
+- **Lower bounds in verdicts.** A lower bound is never read as an exact value. A range holding
+  lower bounds is apart from another only when its lowest value is above the other's highest; if
+  it is not, or both hold lower bounds, the comparison is inconclusive, never a pass or a fail.
+  In 0a, a class whose same-set lower bounds meet every condition passes; if they miss one, the
+  class is inconclusive.
+- **Cases.** Before each case the workers must be idle: CPU under 5% and a one-token request
+  answered in under 2 s by A, and in 0a by B as well, which also brings B's memory back before it
+  runs next to A. The check repeats for up to a minute; otherwise the run stops. Each case then
+  sends 3 unmeasured requests to A, before any background loop starts, to bring the model back into
+  RAM. A background loop keeps exactly one request in flight, starts 2 s before the first measured
+  request and stops after the last one, so Ollama never queues beyond its two slots (§5). Case
+  order rotates every round.
 - **Ratios.** Every slowdown divides a case median by the alone median of the same round, so drift
   between rounds stays out. Spread is the min–max over rounds.
 - **Recorded, not used to drop a case.** Windows page-ins and VM swap-ins per case, reported next
@@ -678,8 +688,9 @@ Fixed before measuring. The thresholds are chosen, not derived from data.
   `prefill` loop and one `decode` loop; 3 rounds.
 - **0b.** A only, B stopped; 20 measured requests per case; 5 rounds.
 - **Thread count.** Settled in the dry run before 0a, A alone, 10 requests per class: the physical
-  core count (3) would be used if at most 15% slower than the vCPU count (6). It was 52% slower on
-  `prefill` and 19% on `decode`, so workers run 6 threads.
+  core count (3) would be used if at most 15% slower than the vCPU count (6). Measured twice, the
+  second time in alternating blocks after the prompt store was turned off: 3 threads were 64%
+  slower on `prefill` and 27% on `decode` (52% and 19% the first time), so workers run 6 threads.
 
 ### Experiment 1 needs time series
 

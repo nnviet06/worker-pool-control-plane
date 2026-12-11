@@ -32,8 +32,9 @@ from 0.6 ms to 100.4 ms, `loss 100%` dropped every packet. No toxiproxy needed.
 - `llama3.2:1b-instruct-q4_K_M` (1.2B, Q4_K_M, 808 MB). The default `llama3.2:1b` tag is Q8_0.
 - `num_thread 6` through `Modelfile`. Without it Ollama starts 8 threads on the 6-vCPU set; with
   both workers busy, decode requests did not finish within 5 minutes. Dry run, A alone, 10
-  requests per class: 3 threads gave prefill 6607 ms and decode 10095 ms median against 4359 ms and
-  8491 ms with 6, over the 15% limit (design §8, Experiment 0 protocol), so 6 stays.
+  requests per class, measured twice (the second time in alternating 6/3/6/3 blocks with the
+  prompt store off): 3 threads were 64% slower on prefill and 27% on decode (52% and 19% the first
+  time), over the 15% limit (design §8, Experiment 0 protocol), so 6 stays.
 - `OLLAMA_NUM_PARALLEL=2`, `OLLAMA_KEEP_ALIVE=-1` so the model never unloads between runs.
 - `LLAMA_ARG_CACHE_RAM=0`: the `llama-server` inside Ollama keeps past prompts in RAM by default,
   up to 8 GB. With a random prefix on every request it only grows: in one smoke run it reached 113

@@ -70,15 +70,15 @@ func runMain(in string, th thresholds, w io.Writer) error {
 			fmt.Fprintln(w, "verdict: none, run lacks a case of 0a")
 			return nil
 		}
-		vs, pass, err := verdict0a(groups, rs, th)
+		vs, result, err := verdict0a(groups, rs, th)
 		if err != nil {
 			fmt.Fprintln(w, "verdict: not measurable,", err)
 			return nil
 		}
 		for _, v := range vs {
-			fmt.Fprintf(w, "%s: cross %s, same %s, pass %t\n", v.class, fmtRatios(v.cross), fmtRatios(v.same), v.pass)
+			fmt.Fprintf(w, "%s: cross %s, same %s, %s\n", v.class, fmtRatios(v.cross), fmtRatios(v.same), v.result)
 		}
-		fmt.Fprintf(w, "verdict 0a: pass %t\n", pass)
+		fmt.Fprintf(w, "verdict 0a: %s\n", result)
 	case "0b":
 		if !hasCases(groups, probelog.CaseP, probelog.CaseD, probelog.CasePP, probelog.CasePD,
 			probelog.CaseDP, probelog.CaseDD) {
@@ -93,8 +93,8 @@ func runMain(in string, th thresholds, w io.Writer) error {
 		fmt.Fprintf(w, "s[p][p] %s\ns[p][d] %s\ns[d][p] %s\ns[d][d] %s\n",
 			fmtRatios(v.spp), fmtRatios(v.spd), fmtRatios(v.sdp), fmtRatios(v.sdd))
 		fmt.Fprintf(w, "p+p %s\np+d %s\nd+d %s\n", fmtRatios(v.pp), fmtRatios(v.pd), fmtRatios(v.dd))
-		fmt.Fprintf(w, "p+d apart from p+p: %t, from d+d: %t\n", v.pdVsPP, v.pdVsDD)
-		fmt.Fprintf(w, "verdict 0b: pass %t\n", v.pdVsPP || v.pdVsDD)
+		fmt.Fprintf(w, "p+d against p+p: %s, against d+d: %s\n", v.pdVsPP, v.pdVsDD)
+		fmt.Fprintf(w, "verdict 0b: %s\n", v.result)
 	}
 	return nil
 }
@@ -158,11 +158,11 @@ func hasCases(groups map[key]*group, names ...string) bool {
 
 func printGroups(w io.Writer, groups map[key]*group, order []string) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "round\tcase\tclass\tused\ttimeout\tinvalid\tmedian ms\tprompt ms\teval ms")
+	fmt.Fprintln(tw, "round\tcase\tclass\tused\ttimeout\tinvalid\twall median ms\tprompt ms\teval ms")
 	for _, k := range sortedKeys(groups, order) {
 		g := groups[k]
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%d/%d\t%d\t%d\t%.0f\t%.0f\t%.0f\n", k.round, k.cas, k.class,
-			len(g.lat), g.attempted, g.timeouts, g.invalid, median(g.lat), median(g.prompt), median(g.eval))
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%d/%d\t%d\t%d\t%s\t%.0f\t%.0f\n", k.round, k.cas, k.class,
+			len(g.lat), g.attempted, g.timeouts, g.invalid, fmtVal(g.med(), "%.0f"), median(g.prompt), median(g.eval))
 	}
 	tw.Flush()
 	fmt.Fprintln(w)
@@ -185,15 +185,27 @@ func printCases(w io.Writer, cases []probelog.Case, order []string) {
 	fmt.Fprintln(w)
 }
 
-func fmtRatios(xs []float64) string {
+func fmtVal(x val, f string) string {
+	s := fmt.Sprintf(f, x.v)
+	if x.lower {
+		return ">=" + s
+	}
+	return s
+}
+
+// fmtRatios prints per-round values, ">=" marking a lower bound, then the range over rounds.
+func fmtRatios(xs []val) string {
 	var b bytes.Buffer
 	b.WriteByte('[')
 	for i, x := range xs {
 		if i > 0 {
 			b.WriteByte(' ')
 		}
-		fmt.Fprintf(&b, "%.2f", x)
+		b.WriteString(fmtVal(x, "%.2f"))
 	}
-	fmt.Fprintf(&b, "] min %.2f max %.2f", slices.Min(xs), slices.Max(xs))
+	fmt.Fprintf(&b, "] min %.2f max %.2f", minOf(xs), maxOf(xs))
+	if anyLower(xs) {
+		b.WriteString(" (has lower bounds)")
+	}
 	return b.String()
 }
