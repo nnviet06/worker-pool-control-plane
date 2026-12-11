@@ -1,0 +1,33 @@
+# Two Ollama workers on separate core sets for experiment 0 (design §7, §8).
+# Setup steps and the core-set map are in README.md next to this file.
+name: wpcp-probe
+
+x-ollama: &ollama
+  image: ollama/ollama@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+  environment:
+    OLLAMA_NUM_PARALLEL: "2"
+    OLLAMA_KEEP_ALIVE: "-1"
+    # llama-server keeps up to 8 GB of past prompts in RAM by default; with a random prefix on
+    # every request it only grows, until the VM swaps. 0 turns it off.
+    LLAMA_ARG_CACHE_RAM: "0"
+  volumes:
+    - ollama-models:/root/.ollama
+    - ./Modelfile:/probe/Modelfile:ro
+
+services:
+  ollama-a:
+    <<: *ollama
+    container_name: ollama-a
+    cpuset: "2-7"
+    ports:
+      - "127.0.0.1:11434:11434"
+  ollama-b:
+    <<: *ollama
+    container_name: ollama-b
+    cpuset: "8-13"
+    ports:
+      - "127.0.0.1:11435:11434"
+
+volumes:
+  ollama-models:
+    name: ollama-models
