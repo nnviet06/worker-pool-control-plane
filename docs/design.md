@@ -13,29 +13,25 @@ build order live in [roadmap.md](roadmap.md).
 
 ## 0. System overview
 
-```
-                     k6 (load generator; source of every client-side number)
-                              |
-                              | HTTP
-                              v
- +------------------------------ wpcp -------------------------------+
- |  ingress :8080                                                    |
- |    admission (limiter + bounded queue)                            |
- |      -> placement (P2C over a pluggable Scorer)                   |
- |        -> health / failover                                       |
- |          -> gRPC client                                           |
- |                                                                   |
- |  discovery: static list | Kubernetes EndpointSlice watch          |
- |  admin :9090   /metrics   /healthz   /debug/state                 |
- |  OTel exporter ---------------------------------> Tempo / Jaeger  |
- +----------------+------------------------------+-------------------+
-                  | gRPC                         | gRPC
-             worker A                        worker B
-        (fakeworker | Ollama adapter)   (fakeworker | Ollama adapter)
-                  ^                              ^
-        fault injection: process stop, network latency / loss / network partition
-
- Prometheus --scrape--> wpcp:9090/metrics --> Grafana (dashboards only)
+```mermaid
+flowchart TB
+    k6["k6<br/>load generator, source of every client-side number"] -- HTTP --> ingress
+    subgraph wpcp
+        ingress["ingress :8080"] --> admission["admission<br/>limiter + bounded queue"]
+        admission --> placement["placement<br/>P2C over a pluggable Scorer"]
+        placement --> failover["health / failover"]
+        failover --> grpc["gRPC client"]
+        discovery["discovery<br/>static list or Kubernetes EndpointSlice"]
+        admin["admin :9090<br/>/metrics, /healthz, /debug/state"]
+        otel["OTel exporter"]
+    end
+    grpc -- gRPC --> A["worker A<br/>fakeworker or Ollama adapter"]
+    grpc -- gRPC --> B["worker B<br/>fakeworker or Ollama adapter"]
+    faults["fault injection<br/>process stop, latency, loss, network partition"] -.-> A
+    faults -.-> B
+    otel --> tempo["Tempo / Jaeger"]
+    prom["Prometheus"] -- scrape --> admin
+    prom --> grafana["Grafana<br/>dashboards only"]
 ```
 
 ### Runtime environments
@@ -89,8 +85,8 @@ The proxy is built for workers with all four of these properties:
    seconds. Rejecting one request early is cheaper than letting ten time out.
 2. **Hard concurrency cap.** The worker can run only N requests at once, and
    past N it either queues internally or falls over.
-3. **Shared physical resource.** Requests running on the same worker slow each
-   other down, and the slowdown depends on *which* requests share the worker.
+3. **Contention inside a worker.** Requests running on the same worker slow
+   each other down, and the slowdown depends on *which* requests share it.
 4. **Can die.** Process crash, host loss, network partition.
 
 The flagship target is self-hosted inference serving (Ollama, vLLM, TGI).
@@ -116,7 +112,7 @@ ffmpeg pool or an OCR pool, fit too. The list stops there on purpose.
   load balancer scores each host by a scalar: its in-flight count, or a load
   metric the backend reports through ORCA. Nothing in that path carries the
   class of the incoming request against the classes already running on the
-  host, so pairwise interference between classes cannot be expressed. This
+  host, so pairwise contention between classes cannot be expressed. This
   proxy rebuilds the subset a small expensive pool needs and adds that one
   signal. Whether the signal helps is measured in experiment 3, not claimed.
 
@@ -126,13 +122,19 @@ ffmpeg pool or an OCR pool, fit too. The list stops there on purpose.
 
 Every request passes the same four decisions in order.
 
-```
-client --> [1 admit?] --> [2 wait in queue] --> [3 pick worker] --> [4 send, failover on death] --> client
-              |               |                     |                        |
-             503             503                   503                      503
-          queue full     wait too long        no live worker         failover budget spent
-       no live worker    deadline expired
-                         no live worker
+```mermaid
+flowchart LR
+    client([client]) --> admit{"1 admit?"}
+    admit -- "below limit" --> pick["3 pick worker"]
+    admit -- "over limit" --> wait["2 wait in queue"]
+    wait --> pick
+    pick --> send["4 send"]
+    send --> done([response])
+    send -- "worker fails, safe to move" --> wait
+    admit -. "queue full, no live worker" .-> r503[["503"]]
+    wait -. "waited too long, deadline expired, no live worker" .-> r503
+    pick -. "no live worker" .-> r503
+    send -. "failover budget spent" .-> r503
 ```
 
 1. **Admit, queue or reject.** If no worker is live, the request is rejected
@@ -226,6 +228,8 @@ Rules:
   that also fails, the request goes to the head of the queue, since it has
   already been admitted. The queue therefore supports head insertion from the
   start, not only for failover.
+- Admission, placement and dispatch share one mutex in `internal/admission`.
+  It is never held across a call to a worker.
 - Every package that touches this state is tested with `go test -race`. A
   data race is a failed build.
 - The core packages (`limiter`, `queue`, `picker`, `pool`) import only the
@@ -236,6 +240,9 @@ Rules:
 ## 4. Admission
 
 ### Limiter
+
+v1 starts with a static limit equal to the sum of worker caps. The gradient
+limiter below replaces it in a later step (roadmap phase 1).
 
 A gradient limiter in the style of Netflix's concurrency-limits. It keeps a
 running estimate of the no-load latency and compares it to recent latency:
@@ -291,19 +298,18 @@ gradient. Each completed request updates one exponentially weighted gradient
 with the ratio of its own class. This keeps a slow class from being read as
 overload.
 
-**What the limiter can and cannot see on this setup.** The proxy holds a hard
-per-worker cap equal to the worker's own parallelism (§5, §7), so a worker
-never queues internally and RTT does not grow with offered load beyond the
-cap. The only latency signal left is interference: a request sharing a
-worker with another one is slower than a request running alone. So on a pool
-with a known hard cap, the limiter's range is `[live_worker_count,
-sum_of_live_worker_caps]`, and its job is narrow: back off from full concurrency
-when interference pushes RTT past the tolerance band, and back off further
+**What the limiter can and cannot see on this setup.** The proxy caps each
+worker at its own parallelism (§5, §7), so RTT does not grow with offered load
+beyond the cap. What is left is contention inside a worker: a request sharing
+a worker is slower than one running alone, including any wait for the
+worker's other slot. So on a pool with a known hard cap, the limiter's range
+is `[live_worker_count, sum_of_live_worker_caps]`, and its job is narrow: back
+off when contention pushes RTT past the tolerance band, and back off further
 when a worker degrades (thermal throttling, a noisy neighbour). With two
 workers at cap 2 that range is three values.
 
-The limiter earns its place with workers that *do* queue internally, where
-the proxy cannot know the true capacity: vLLM with `max_num_seqs`, a headless
+The limiter earns its place with workers whose capacity the proxy cannot
+know: vLLM with `max_num_seqs`, a headless
 browser pool, an ffmpeg pool without a fixed slot count. For those, RTT grows
 with load and the gradient has a real signal. This is stated here so that
 experiment 2 is read correctly: 2a measures the bounded queue and deadline
@@ -408,14 +414,16 @@ a request of class `a` is already running on the same worker.
 The table is produced only by `wpcp calibrate` and never written by hand:
 
 1. Run class A alone on one worker, repeatedly, record its latency.
-2. Run class A while a loop of class B requests keeps the worker's second slot
-   busy for the whole duration of A's run, record A's latency.
+2. Run class A while class B requests arrive in the worker's second slot at
+   the pace of the served load (experiment 3: equal shares, 80% of capacity),
+   record A's latency.
 3. Emit `slowdown[b][a] = latency(A with B) / latency(A alone)` for every
    ordered pair, including each class with itself.
 
-B must be a continuous loop, not a single request: a single B finishes
-partway through A and the measurement blends interference with no
-interference.
+B follows the served load, not a loop that never pauses. In experiment 0b a
+`decode` next to such a `prefill` loop barely ran and timed out, which gives a
+lower bound but no number. The entry depends on how often B arrives, so the
+table records the mix and load it was measured at.
 
 Every request carries a random nonce at the start of its prompt: `calibrate`
 takes one payload template per class and substitutes the nonce into it.
@@ -426,41 +434,43 @@ repeated prompt would report a `prompt_eval_duration` near zero. Experiment
 `calibrate` measures wall-clock latency at its own client, not the timings
 the worker reports. Ollama returns `prompt_eval_duration` (prefill phase) and
 `eval_duration` (decode phase), but they leave out the time a request waits
-inside the worker for the other slot: `llama-server` processes one prompt at a
-time. In the experiment 0 smoke run a `prefill` next to a `prefill` loop
-reported 4.2 s of prompt time and took 8.5 s on the clock, against 4.2 s for
-both alone. The client sees the clock, so the table does too. Client overhead
-on localhost was about 10 ms per request and is the same in every case. The
-two phases are recorded per request and their ratios reported for diagnosis
-only; the table is indexed by class, not by phase.
+inside the worker for the other slot, consistent with `llama-server` taking
+one prompt at a time. In experiment 0b a `prefill` next to a `prefill` loop
+reported about 4.2 s of prompt time and took 8.3 s on the clock. The client
+sees the clock, so the table does too. The two phases are recorded for
+diagnosis only; the table is indexed by class, not by phase.
 
-Two preconditions, otherwise calibrate measures queueing rather than
-interference:
+Two preconditions:
 
-- The proxy's per-worker cap must equal the worker's own parallelism (for
-  Ollama, `OLLAMA_NUM_PARALLEL`), so the worker never queues internally.
-- That parallelism must be 2, the v1 cap, so two classes actually share the
+- The proxy's per-worker cap equals the worker's own parallelism (for Ollama,
+  `OLLAMA_NUM_PARALLEL`), so no request waits beyond the worker's slots. The
+  wait between those slots is part of the cost and stays in the table.
+- That parallelism is 2, the v1 cap, so two classes actually share the
   worker.
 
 ### Table file
 
 The table is a JSON file with `classes` (ordered list of class names),
 `slowdown` (square matrix, row `a`, column `b`), optional `phases` (the same
-matrix per reported phase, diagnosis only), and `source` (`calibrate` or
-`fakeworker`). `calibrate` writes it; the contention scorer and fakeworker
+matrix per reported phase, diagnosis only), `source` (`calibrate` or
+`fakeworker`), and the mix and load it was measured at. `calibrate` writes it; the contention scorer and fakeworker
 read it through one small package under `internal/picker`. The format is
 fixed here so that phase 3 (fakeworker slowdown model) and phase 4
 (`calibrate`) agree on it.
 
 ### Request classes for the flagship target
 
-Two classes chosen because they stress different resources, so that the
-cost of sharing a worker is likely to differ from pair to pair:
+Two classes with opposite shapes, picked on the guess that the cost of
+sharing a worker differs from pair to pair:
 
-| Class | Shape | Bound by |
-|---|---|---|
-| `prefill` | long prompt, short output | compute |
-| `decode` | short prompt, long output | memory bandwidth |
+| Class | Shape |
+|---|---|
+| `prefill` | long prompt, short output |
+| `decode` | short prompt, long output |
+
+Experiment 0b confirmed that the pair totals differ. The pattern is consistent
+with the worker serving prompt processing first, rather than with the two
+classes using different hardware; the mechanism is not established.
 
 If every pair turns out to slow down by roughly the same factor, the table
 degenerates into an in-flight count and the contention scorer cannot beat
@@ -485,12 +495,17 @@ request while it still has budget (§2).
 
 ### Outlier ejection
 
-After `eject_after` consecutive failures a worker is marked ejected for
-`eject_for`, doubling on each further ejection up to a ceiling. An ejected
-worker receives no new requests, and every request still in flight on it is
-cancelled and handed to failover (§2). It is re-admitted after one successful
-health check once the ejection period ends. Ejection is a per-worker
-decision; there is no global circuit that stops all traffic.
+Probe failures and request failures are counted apart; a success resets
+only its own count. After `eject_after` consecutive failures of either kind a
+worker is ejected for `eject_for`, doubling on each further ejection up to
+`eject_max`, and stepping back down one doubling for every `eject_max` it
+stays live. An ejected worker receives no new requests, and every request in
+flight on it is cancelled and handed to failover (§2). Only a successful probe
+after the period re-admits it.
+
+Ejection is per worker: no global circuit, and no floor that keeps the last
+worker live, since on a two-worker pool a fast `no_worker` beats waiting out
+`attempt_timeout`. Health settings are checked at startup.
 
 ### Failover
 
@@ -511,10 +526,16 @@ load. When the budget is spent, further failovers are rejected with
 
 A moved request re-enters the queue at the head with its remaining deadline
 and is placed like any other request, including the per-worker cap. It is
-not sent to a worker that has no free slot. It counts against the
-retry budget from the moment failover is granted until its second attempt
-completes or is dropped, including the time it waits at the head of the
-queue.
+not sent to a worker that has no free slot, nor to the worker it failed on.
+If that worker holds the only free slot, the request keeps its head place and
+lets the requests behind it use the slot. It counts against the retry budget
+from the moment failover is granted until its second attempt completes or is
+dropped, including the time it waits at the head of the queue.
+
+A queued request whose client gives up leaves the queue at once. Requests that
+reach a failing worker before it is ejected fail; the loss is bounded by about
+`eject_after` plus that worker's in-flight requests, and experiment 1
+measures it.
 
 Vocabulary used throughout: *failover*, *retry budget*, *fault injection*,
 *ejection*. These are the only terms for these mechanisms.
@@ -572,8 +593,9 @@ Ollama HTTP endpoint. Deployment rules that make the numbers meaningful:
   core set (6 on the laptop), set explicitly (`num_thread`): left unset, Ollama starts one
   thread per physical core of the host. The physical core count of the set
   was tried in the experiment 0 dry run and rejected (see Experiment 0
-  protocol in §8). Interference is then confined *inside* a worker; workers
-  do not slow each other through the CPU scheduler.
+  protocol in §8). Most contention then stays inside a worker, not all:
+  experiment 0a found a worker still slows its neighbour's `prefill` by about
+  30% across core sets (§8).
 - `OLLAMA_NUM_PARALLEL` equals the proxy's per-worker cap, which is 2 in v1.
 - The adapter maps a failed connection to Ollama (refused, reset, probe
   timeout) to gRPC `UNAVAILABLE`, so the proxy sees a transport error (§6)
@@ -607,15 +629,10 @@ covered by the same experiment.
 termination) or, for fakeworker, `POST /die`. Fault scripts use no other
 mechanism, so the vocabulary check stays clean on `experiments/`.
 
-**Network faults.** Latency, loss and network partition are injected with `tc netem`
-inside the worker containers, which needs `NET_ADMIN` and the `sch_netem`
-kernel module in the WSL2 kernel. If the module is missing, toxiproxy is used
-instead as a user-space proxy between `wpcp` and each worker; it supports the
-same three faults without kernel help. The two paths differ in wiring: with
-`tc netem` the proxy talks to the workers directly, with toxiproxy the
-discovery list points at the toxiproxy listeners instead of the workers. Which
-path is in use, and the matching discovery configuration, are recorded in
-`experiments/faults/README.md`.
+**Network faults.** Latency, loss and network partition are injected with
+`tc netem` inside the worker containers (needs `NET_ADMIN`; checked on the
+laptop in phase 0). The proxy talks to the workers directly. Fault scripts and
+wiring are recorded in `experiments/faults/README.md`.
 
 ### vLLM adapter
 
@@ -627,8 +644,8 @@ Built last and may slip to v1.1; it does not gate any experiment.
 ## 8. Experiments
 
 Every experiment is a k6 script under `experiments/k6/` and a Makefile target
-`make expN`, except experiment 0, which runs before any proxy code exists and
-lives under `experiments/probe/`. A run that does not meet the pass criterion
+`make expN`, except experiment 0, which calls Ollama directly and lives under
+`experiments/probe/`. A run that does not meet the pass criterion
 is reported as a failed run, not tuned until it passes.
 
 Each experiment's numbers live in `experiments/<name>/README.md`
@@ -638,19 +655,19 @@ from there.
 
 | # | Question | Setup | Metric | Pass |
 |---|---|---|---|---|
-| 0a | Does a core set actually isolate workers on this hardware? | A alone on core set 1; A on set 1 with B looping on set 2; A and B on set 1 | latency of A in each case, repeated runs | for both classes, the lowest same-set slowdown is at least 1.2, above the highest cross-set slowdown, and at least twice its excess over 1 (Experiment 0 protocol below); if not, the worker cannot demonstrate interference on this machine and the candidate is switched |
+| 0a | Does a core set actually isolate workers on this hardware? | A alone on core set 1; A on set 1 with B looping on set 2; A and B on set 1 | latency of A in each case, repeated runs | for both classes, the lowest same-set slowdown is at least 1.2, above the highest cross-set slowdown, and at least twice its excess over 1 (Experiment 0 protocol below); if not, core sets do not separate workers on this machine and the candidate is switched |
 | 0b | Does the cost of sharing a worker differ between class pairs? | call Ollama directly, random prompt prefix (§5): `prefill` alone and `decode` alone, then each with a loop of `prefill` in the second slot, then each with a loop of `decode` | the four table entries on wall-clock latency (§5), the three pair totals `p+p`, `p+d`, `d+d`, and their run-to-run spread; per-phase ratios for diagnosis | the range of `p+d` over rounds does not overlap the range of `p+p` or of `d+d`, and the report names which (§5: the cross total against a same-class total is the signal); if it overlaps both, experiment 3 cannot win and the pitch changes now, before any placement work |
 | 1 | What happens when a worker dies mid-load? | steady load; at T stop one worker (run once with process stop of the Ollama container, not the adapter; once with network partition) | success rate over the run, time until goodput recovers, from k6 time series | success rate of `safe_to_failover` requests stays near 100%; recovery bounded by health interval plus ejection threshold |
 | 2a | Does admission control protect goodput under overload? | single class, offered load at 3× capacity; bounded queue with deadline drop vs pass-through (experiment-only configuration: very large queue capacity, `max_queue_wait` and deadline drop disabled, cap still enforced) | goodput, client timeouts, p99 of admitted requests | with admission, goodput does not collapse and admitted p99 stays under the class deadline; without it, timeouts dominate |
-| 2b | Does the gradient limiter add anything over a fixed limit on this pool? | mixed classes with the strongest interference pair from calibrate, queue fixed; gradient limiter vs static limit = sum of caps | goodput, p99 per class | gradient beats static by a margin outside noise, or the result is "no gain on a pool with a known hard cap", which §4 predicts and which is reported as such |
-| 3 | Does the contention scorer beat least-in-flight? | mixed `prefill` and `decode` load, limiter fixed, scorer is the only variable | p99 per class, goodput | contention scorer improves p99 or goodput by a margin outside run-to-run noise; otherwise the result is "no measurable gain", and the pitch changes accordingly |
+| 2b | Does the gradient limiter add anything over a fixed limit on this pool? | mixed classes with the most expensive pair from calibrate, queue fixed; gradient limiter vs static limit = sum of caps | goodput, p99 per class | gradient beats static by a margin outside noise, or the result is "no gain on a pool with a known hard cap", which §4 predicts and which is reported as such |
+| 3 | Does the contention scorer beat least-in-flight? | `prefill` and `decode` in equal shares at 80% of pool capacity, limiter fixed, scorer is the only variable | p99 per class, goodput | contention scorer improves p99 or goodput by a margin outside run-to-run noise; otherwise the result is "no measurable gain", and the pitch changes accordingly |
 
-### Experiment 0 runs first
+### Experiment 0 needs no proxy
 
-Both parts of experiment 0 need only Ollama, Docker and a small script. They
-answer the two questions the whole project depends on, so they run in phase 0,
-before the proxy exists. The core-set sibling map of the laptop and the raw
-results are recorded in `experiments/probe/README.md`.
+Both parts need only Ollama, Docker and a small runner. They ran after the
+prototype and before any placement work, which depends on their answer. The
+core-set map of the laptop and the raw results are in
+`experiments/probe/README.md`.
 
 ### Experiment 0 protocol
 
@@ -696,13 +713,15 @@ Fixed before measuring. The thresholds are chosen, not derived from data.
 
 Run on 2026-12-11; numbers and caveats in `experiments/probe/README.md`.
 
-- **0a passes.** Same-set slowdown 2.09–2.32 for `prefill` and at least 7.06 for `decode`;
-  cross-set 1.30–1.32 and 1.08–1.14. Isolation is strong but not complete.
-- **0b passes.** `p+d` is at least 8.34 against 3.94–4.09 for `p+p` and 2.33–2.39 for `d+d`. The
-  cost comes from llama-server serving prompt processing first: a `decode` next to a continuous
-  `prefill` loop is starved, a `prefill` next to a `decode` is not slowed. The scorer therefore
-  keeps classes apart on a worker. `s[decode][prefill]` is only a lower bound for a prefill loop
-  that never pauses; `calibrate` measures it at the served mix.
+- **0a passes.** Same-set slowdown 2.09–2.32 for `prefill`, cross-set 1.30–1.32. `decode`
+  timed out on the same set, likely from 12 threads on 6 vCPUs, so `prefill` is the clean
+  evidence. Isolation is not complete: experiments 1 and 3 carry about 30% contention between
+  workers as background.
+- **0b passes.** `p+d` is at least 8.34 against 3.94–4.09 for `p+p` and 2.33–2.39 for `d+d`. This
+  is consistent with llama-server serving prompt processing first: a `decode` next to a `prefill`
+  loop barely runs, a `prefill` next to a `decode` is not slowed. A scorer reading this table keeps
+  classes apart. `s[decode][prefill]` is only a lower bound; `calibrate` measures it at the served
+  load (§5).
 
 ### Experiment 1 needs time series
 
@@ -757,11 +776,12 @@ worker-pool-control-plane/
 │   ├── queue/           # bounded queue, drop rules           core
 │   ├── picker/          # P2C, Scorer, contention scorer      core
 │   ├── pool/            # per-worker state, liveness          core
-│   ├── ingress/         # HTTP server, headers, deadlines
+│   ├── admission/       # admit, queue or reject; worker slots
+│   ├── ingress/         # HTTP server, headers, deadlines, failover
 │   ├── transport/       # gRPC client to workers
 │   ├── adapter/
 │   │   └── ollama/      # gRPC Worker -> Ollama HTTP
-│   ├── health/          # health polling, ejection, failover
+│   ├── health/          # health polling, ejection, retry budget
 │   ├── discovery/       # static list, Kubernetes EndpointSlice
 │   └── telemetry/       # Prometheus and OTel, wraps core from outside
 ├── api/proto/           # worker.proto and generated code
@@ -769,7 +789,7 @@ worker-pool-control-plane/
 │   ├── compose/         # docker-compose and profiles
 │   └── k8s/             # kind manifests
 ├── experiments/
-│   ├── probe/           # experiment 0: core-set map, scripts, raw results
+│   ├── probe/           # experiment 0: setup, runner, report, results
 │   ├── k6/              # exp1 .. exp3 scripts, time-series post-processing
 │   └── faults/          # process stop and network fault scripts
 ├── docs/

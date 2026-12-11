@@ -38,7 +38,7 @@ worker's response or a fast 503 comes out.
 - **Admission control.** Requests run up to the pool's capacity, wait in a bounded in-memory queue, or are rejected at once when it is full.
 - **Deadlines.** Each request carries an absolute deadline to the worker, and each attempt has its own timeout. Requests that can no longer finish in time are dropped from the queue.
 - **Placement.** Power of two choices over a pluggable scorer, with an atomic slot reservation on the chosen worker.
-- **Health and ejection.** gRPC health probes plus transport errors on real requests. A failing worker is ejected for a period that doubles each time.
+- **Health and ejection.** gRPC health probes plus transport errors on real requests. A failing worker is ejected for a period that grows with repeated failures.
 - **Failover with a retry budget.** A request the client marks safe moves at most once, to a different worker. A budget caps second attempts so a dying pool does not double its own load.
 - **Small worker contract.** One gRPC method. A fake worker is included for local runs and fault injection.
 
@@ -73,13 +73,15 @@ Request headers:
 
 ## How it works
 
-```
-client ── HTTP ──> ingress ──> admission ──> placement ──> gRPC ──> worker
-                      │        limit, queue   P2C, reserve    │
-                      │                                       │
-                      └──── failover once, to another worker ─┘
-                                        ▲
-                        health: probes + transport errors → ejection
+```mermaid
+flowchart LR
+    client([client]) -- HTTP --> ingress
+    ingress --> admission["admission<br/>limiter, queue"]
+    admission --> picker["picker<br/>P2C over pool"]
+    picker --> transport
+    transport -- gRPC --> worker([worker])
+    transport -. "worker fails: failover once,<br/>to another worker" .-> admission
+    health["health<br/>probes + transport errors"] -. ejection .-> picker
 ```
 
 Every request passes four decisions: admit, wait, pick a worker, send. All
@@ -98,22 +100,29 @@ internal/health     probes, ejection, retry budget
 internal/ingress    HTTP side, headers, failover
 internal/transport  gRPC client to workers
 api/proto           worker contract
-experiments/k6      load scripts
+experiments/k6      load scripts, recovery-time tool
+experiments/probe   experiment 0: Ollama setup, runner, results
 ```
 
 ## Status
 
-The prototype is done: the proxy runs end to end on a laptop against fake
-workers. **No experiment has been run yet**, so this README has no result
-numbers. They will come from the experiments in
-[design §8](docs/design.md#8-experiments), on the setup the design describes.
+The prototype runs end to end on a laptop against fake workers. Experiment 0
+has run on Ollama ([numbers](experiments/probe/README.md)):
+
+| Question | Result |
+|---|---|
+| Do core sets keep two workers apart? | Mostly: sharing a core set slows `prefill` 2.1–2.3×, a separate one about 1.3× |
+| Does sharing a worker cost more for some class pairs? | Yes: `prefill` next to `decode` costs at least twice as much as two of the same class |
+
+The pattern is consistent with the worker serving prompt processing first, so
+class-aware placement would keep classes apart. Whether that beats
+least-in-flight under load is experiment 3, not run yet.
 
 Next, in order:
 
-1. Measure whether request classes slow each other down on a real worker (experiment 0).
-2. Class-aware placement: score a worker by which classes are already running on it. This is the part Envoy's load balancer has no slot for, and whether it helps is measured, not assumed.
-3. Ollama adapter and `wpcp calibrate`, then the main comparison against least-in-flight.
-4. Gradient limiter, network fault injection, Prometheus and OpenTelemetry, Kubernetes discovery.
+1. Ollama adapter and fault injection, then experiment 1: a worker dies under load.
+2. Class-aware placement and `wpcp calibrate`, then experiment 3 against least-in-flight.
+3. Gradient limiter, Prometheus and OpenTelemetry, Kubernetes discovery.
 
 Progress is tracked in [docs/roadmap.md](docs/roadmap.md).
 
