@@ -1,0 +1,4 @@
+# Experiment 0 model: 4-bit 1B with a fixed thread count per worker.
+# Without num_thread, Ollama starts 8 threads (host core count) on a 6-vCPU core set.
+FROM llama3.2:1b-instruct-q4_K_M
+PARAMETER num_thread 6

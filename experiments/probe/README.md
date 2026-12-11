@@ -1,0 +1,89 @@
+# Experiment 0 — probe
+
+Experiment 0 measures Ollama directly, without the proxy (design §8). This file holds the setup and
+the numbers; design.md §8 gets only the one-line verdict.
+
+## Machine
+
+- Windows 10, i7-11800H (8 cores, 16 threads), 7.7 GB RAM.
+- Docker Desktop on WSL2 3.0.5, kernel 6.18.58.1. `.wslconfig`: `memory=4GB`, `swap=1GB`,
+  `autoMemoryReclaim=gradual`.
+- Ollama 0.40.21, image pinned by digest in `compose.yaml`.
+
+## Core sets
+
+As the VM reports it, vCPU `2k` and `2k+1` are siblings on core `k`. Hyper-V may still place a vCPU
+on any physical core, and Windows runs on the same cores, so the isolation is measured in 0a, not
+assumed.
+
+| Set | Cores | `cpuset` | Use |
+|---|---|---|---|
+| A | 1–3 | `2-7` | Ollama A |
+| B | 4–6 | `8-13` | Ollama B |
+| C | 0, 7 | `0-1,14-15` | k6, proxy |
+
+## Network faults
+
+`tc netem` works inside a container with `NET_ADMIN`: `delay 100ms` raised the RTT to the gateway
+from 0.6 ms to 100.4 ms, `loss 100%` dropped every packet. No toxiproxy needed.
+
+## Model and worker settings
+
+- `llama3.2:1b-instruct-q4_K_M` (1.2B, Q4_K_M, 808 MB). The default `llama3.2:1b` tag is Q8_0.
+- `num_thread 6` through `Modelfile`. Without it Ollama starts 8 threads on the 6-vCPU set; with
+  both workers busy, decode requests did not finish within 5 minutes. 6 vs 3 (physical cores) is
+  left to 0a.
+- `OLLAMA_NUM_PARALLEL=2`, `OLLAMA_KEEP_ALIVE=-1` so the model never unloads between runs.
+
+## Run
+
+```
+docker compose -f experiments/probe/compose.yaml up -d
+docker compose -f experiments/probe/compose.yaml exec ollama-a ollama pull llama3.2:1b-instruct-q4_K_M
+docker compose -f experiments/probe/compose.yaml exec ollama-a ollama create llama32-1b-q4-t6 -f /probe/Modelfile
+```
+
+Both workers share the `ollama-models` volume, so the pull and the create run once. After the first
+request to each worker, check `threadpool init, n_threads = 6` in `docker compose logs`.
+
+Every request carries a random prompt prefix (design §5): a repeated prompt reuses its stored
+prefix and prefill drops from about 4 s to under 50 ms.
+
+The runner writes one JSONL line per request and per case; the report prints per-round medians,
+paging and the verdict:
+
+```
+go run ./experiments/probe/run -exp 0a -out 0a.jsonl
+go run ./experiments/probe/run -exp 0b -rounds 5 -n 20 -out 0b.jsonl
+go run ./experiments/probe/report -in 0a.jsonl
+```
+
+0a moves B between core sets with `docker update --cpuset-cpus`, so its model stays loaded; B is
+idle in the `alone` case. Stop B before 0b: `docker compose -f experiments/probe/compose.yaml stop ollama-b`.
+
+## Measurement conditions
+
+- Only Docker Desktop and the terminal open on Windows.
+- One unmeasured warm-up batch before each measured batch: Windows keeps part of the VM's memory
+  out of RAM and pages it back in under load.
+- Windows `Pages Input/sec` and the VM's `pswpin` counter recorded during every batch; a batch with a
+  paging spike is flagged.
+- Every configuration repeated and reported with its spread; numbers are indicative, not exact.
+
+## Setup observations (not results)
+
+Single requests, worker timings from Ollama, before the measurement scripts exist.
+
+| Case | Prefill, 912 tokens | Decode, 200 tokens |
+|---|---|---|
+| A alone, one request at a time | 4.2 s | 8.4 s |
+| A and B busy, each with one prefill and one decode | 5.0–5.3 s | 14.7–15.0 s generation, 20 s total |
+
+- Memory: about 1.3–1.4 GB resident per worker; the rest of `docker stats` is file pages of the
+  model. VM swap-in during the paired runs: 52–166 pages.
+- Windows with only Docker and the terminal open: 1.3 GB available at idle, 0.8 GB minimum under
+  load, `Pages Input/sec` peak 11 566.
+
+## Results
+
+Not run yet: 0a, 0b.
