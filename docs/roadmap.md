@@ -9,8 +9,9 @@ end of every branch.
 The proxy is built from the inside out. The order of layers is the order of
 work:
 
-```
-Control logic  ->  Data path  ->  Worker adapter  ->  Resilience  ->  Telemetry  ->  Discovery
+```mermaid
+flowchart LR
+    A[Control logic] --> B[Data path] --> C[Worker adapter] --> D[Resilience] --> E[Telemetry] --> F[Discovery]
 ```
 
 | Layer | Packages | Web analogy |
@@ -24,12 +25,12 @@ Control logic  ->  Data path  ->  Worker adapter  ->  Resilience  ->  Telemetry 
 
 ## Phases
 
-Each phase answers one question and has one exit criterion. Phases are
-sequential; branches inside a phase can be parallel.
+Each phase answers one question and has one exit criterion. Phases follow
+their dependencies; work from different phases can run in parallel.
 
 | # | Phase | Question | Exit criterion | Design |
 |---|---|---|---|---|
-| 0 | Setup and probe | Does the machine run the toolchain, and is there a signal to chase? | Go, Docker via WSL2 with `.wslconfig` memory raised, k6, proto tooling, repo skeleton, Makefile, CI with race detector. Laptop core-set sibling map recorded. `tc netem` checked inside Docker (fallback: toxiproxy). **Experiment 0a and 0b run and recorded** before any proxy code. `make test` green on the empty skeleton, `docker compose up` runs two Ollama instances on their core sets. | §7, §8, §9 |
+| 0 | Setup and probe | Does the machine run the toolchain, and is there a signal to chase? | Go, Docker via WSL2 with `.wslconfig` memory raised, k6, proto tooling, repo skeleton, Makefile, CI with race detector. Laptop core-set sibling map recorded. `tc netem` checked inside Docker. **Experiment 0a and 0b run and recorded.** `make test` green on the empty skeleton, `docker compose up` runs two Ollama instances on their core sets. | §7, §8, §9 |
 | 1 | Core | Is the state correct under concurrency? | `limiter`, `queue`, `picker`, `pool` with unit tests, race detector clean, limiter simulation shows no oscillation. | §3, §4, §5 |
 | 2 | Proxy on Compose | Does a request go end to end? | HTTP in, gRPC out to fakeworker, `/debug/state` on the admin port and a log line on every limit change, first k6 script with a baseline. | §0, §2, §7 |
 | 3 | Placement | Does the scorer work mechanically? | contention scorer, fakeworker slowdown model, experiment 3 secondary run with a pass criterion. | §5, §8 |
@@ -39,8 +40,9 @@ sequential; branches inside a phase can be parallel.
 | 7 | Kubernetes | Does discovery work on Kubernetes? | EndpointSlice watch, kind manifests. | §0 |
 | 8 | Polish | Is it ready to show? | README results table, vLLM adapter if time allows. | §7 |
 
-Experiment 0 sits in phase 0 because it needs no proxy code and answers the
-two questions the project depends on. Phase 4 sits before 5 on purpose. If
+Experiment 0 sits in phase 0 because it needs no proxy code. It ran after the
+prototype and before any placement work, which depends on its answer. Phase 4
+sits before 5 on purpose. If
 experiment 3 shows no gain, phases 5 to 7 are still built, but the README
 pitch changes. Knowing early is cheaper.
 
@@ -56,7 +58,7 @@ pitch changes. Knowing early is cheaper.
 - [x] 0b on `chore/10-set-up-ollama`: pass, verdict recorded in `experiments/probe/README.md`
 
 ### Phase 1 — Core
-- [ ] `feat/limiter`
+- [ ] `feat/limiter`: static limit in place, gradient limiter in #8
 - [x] `feat/queue`
 - [x] `feat/picker`
 - [x] `feat/pool`
@@ -66,7 +68,7 @@ pitch changes. Knowing early is cheaper.
 - [x] `feat/fakeworker`
 - [x] `feat/ingress`
 - [x] `feat/transport`
-- [ ] `feat/wpcp-cmd` (wiring, config, Compose file, `/debug/state`, limit-change log)
+- [ ] `feat/wpcp-cmd`: wiring, config and `/debug/state` done; Compose file (#15) and limit-change log open
 - [x] first k6 baseline script
 
 ### Phase 3 — Placement
@@ -76,15 +78,15 @@ pitch changes. Knowing early is cheaper.
 
 ### Phase 4 — Real worker
 - [ ] `feat/calibrate`
-- [ ] `feat/ollama-adapter`
+- [ ] `feat/ollama-adapter` (#19)
 - [ ] `exp/3-main`
 - [ ] go/no-go recorded in design.md §8
 
 ### Phase 5 — Resilience
 - [x] `feat/health`
 - [x] `feat/failover`
-- [ ] `feat/fault-scripts`
-- [ ] `exp/1-worker-death` (with k6 time-series post-processing)
+- [ ] `feat/fault-scripts` (#15 process stop, #18 network partition)
+- [ ] `exp/1-worker-death` (time-series tool done in #14)
 - [ ] `exp/2-overload` (2a queue vs pass-through, 2b gradient vs static limit)
 
 ### Phase 6 — Observability
@@ -108,7 +110,7 @@ pitch changes. Knowing early is cheaper.
 - `exp/<n>-<name>`: one experiment per branch, numbered by experiment, linked to its issue in the PR. Adds the script, the
   `make expN` target, the numbers into `experiments/<name>/README.md`, and
   the one-line verdict into design.md §8. Experiment 0 is the exception: no
-  `make expN` target, scripts and numbers under `experiments/probe/`.
+  `make expN` target, scripts and numbers under `experiments/probe/`, run on a
+  `chore/` branch.
 - Every PR passes `make test`, which runs with the race detector.
-- Every PR names the roadmap phase it belongs to and adds a line under
-  `Unreleased` in `CHANGELOG.md`.
+- `CHANGELOG.md` gets one entry per finished issue, under its version, not one per PR.

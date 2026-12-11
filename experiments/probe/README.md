@@ -119,8 +119,11 @@ over the alone median of the same round; `>=` marks a lower bound from timeouts.
 | prefill | 1.31, 1.32, 1.30 | 2.21, 2.09, 2.32 |
 | decode | 1.08, 1.14, 1.14 | >=7.06, >=7.37, >=7.47 (every request timed out) |
 
-- Isolation is strong but not complete: on another core set, B still slows A's prefill by about
-  30% and its decode by 8–14%, most likely through shared memory bandwidth and L3.
+- Prefill is the clean evidence. Decode timed out on the same set, likely because two workers ran
+  12 threads on 6 vCPUs, so its bound says more about oversubscription than about sharing.
+- Isolation is not complete: on another core set, B still slows A's prefill by about 30% and its
+  decode by 8–14%. Suspects: shared memory bandwidth and L3, and Hyper-V placing vCPUs on any
+  physical core. Experiments 1 and 3 carry this contention between workers as background.
 - No invalid request and no prompt reuse flag. Cpusets matched the plan in every case; VM swap-in
   37–106 pages per case.
 - Windows paged heavily in rounds 1 and 2 (mean 283–6087 page-ins/s per case, peaks up to 92 195)
@@ -145,15 +148,13 @@ No invalid request and no prompt reuse flag; VM swap-in 8–185 pages per case.
 
 ### What the numbers say
 
-- The pair signal is large, and it comes from llama-server's scheduling, not from two classes
-  sharing hardware well or badly. llama-server processes one prompt at a time and serves prompt
-  processing first: a decode next to a continuous prefill loop gets almost no turns and times out,
-  while a prefill next to a decode barely notices it (1.01).
-- Two prefills queue behind each other: s[p][p] is about 2 on the wall clock while Ollama's
-  `prompt_eval_duration` stays near the alone value, because it leaves out the wait. Ollama's
-  timings are kept in the JSONL for diagnosis only.
-- A placement policy that follows this table keeps classes apart on a worker (p with p, d with d);
-  mixing them is the expensive choice.
-- s[d][p] was measured against a prefill loop that never pauses, the worst case. Under a real mix,
-  decode runs in the gaps between prefills, so `calibrate` must measure it at the mix it will
-  serve; 7.3 is a lower bound for one extreme, not a table value.
+- The pair signal is large. It is consistent with llama-server taking one prompt at a time and
+  serving prompt processing first: a decode next to a prefill loop barely runs and times out,
+  while a prefill next to a decode is not slowed (1.01). The mechanism is not established.
+- Two prefills wait for each other: s[p][p] is about 2 on the wall clock, while Ollama's prompt
+  time stays near the alone value because it leaves out the wait. Ollama's timings are kept for
+  diagnosis only.
+- A placement policy that follows this table keeps classes apart on a worker (p with p, d with d).
+- s[d][p] was measured against a prefill loop that never pauses, the worst case. Under a real load
+  decode runs in the gaps, so `calibrate` measures it at the served load (design §5); 7.3 is a
+  lower bound for one extreme, not a table value.
