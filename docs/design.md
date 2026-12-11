@@ -567,8 +567,10 @@ Ollama HTTP endpoint. Deployment rules that make the numbers meaningful:
 
 - Each Ollama instance is pinned to its own **core set** with
   `--cpuset-cpus`, and its thread count equals the number of vCPUs in the
-  core set; experiment 0a shows whether the physical core count is the
-  better setting. Interference is then confined *inside* a worker; workers
+  core set, set explicitly (`num_thread`): left unset, Ollama starts one
+  thread per physical core of the host. The physical core count of the set
+  was tried in the experiment 0 dry run and rejected (see Experiment 0
+  protocol in §8). Interference is then confined *inside* a worker; workers
   do not slow each other through the CPU scheduler.
 - `OLLAMA_NUM_PARALLEL` equals the proxy's per-worker cap, which is 2 in v1.
 - The adapter maps a failed connection to Ollama (refused, reset, probe
@@ -632,8 +634,8 @@ from there.
 
 | # | Question | Setup | Metric | Pass |
 |---|---|---|---|---|
-| 0a | Does a core set actually isolate workers on this hardware? | A alone on core set 1; A on set 1 with B looping on set 2; A and B on set 1 | latency of A in each case, repeated runs | same-set slowdown clearly larger than cross-set slowdown; if they are close, the worker cannot demonstrate interference on this machine and the candidate is switched |
-| 0b | Does the cost of sharing a worker differ between class pairs? | call Ollama directly, random prompt prefix (§5): `prefill` alone and `decode` alone, then each with a loop of `prefill` in the second slot, then each with a loop of `decode` | the four table entries on the sum of both phases (§5), the three pair totals `p+p`, `p+d`, `d+d`, and their run-to-run spread; per-phase ratios for diagnosis | the three pair totals differ by more than run-to-run spread; if they are alike, experiment 3 cannot win and the pitch changes now, before any proxy code |
+| 0a | Does a core set actually isolate workers on this hardware? | A alone on core set 1; A on set 1 with B looping on set 2; A and B on set 1 | latency of A in each case, repeated runs | for both classes, the lowest same-set slowdown is at least 1.2, above the highest cross-set slowdown, and at least twice its excess over 1 (Experiment 0 protocol below); if not, the worker cannot demonstrate interference on this machine and the candidate is switched |
+| 0b | Does the cost of sharing a worker differ between class pairs? | call Ollama directly, random prompt prefix (§5): `prefill` alone and `decode` alone, then each with a loop of `prefill` in the second slot, then each with a loop of `decode` | the four table entries on the sum of both phases (§5), the three pair totals `p+p`, `p+d`, `d+d`, and their run-to-run spread; per-phase ratios for diagnosis | the range of `p+d` over rounds does not overlap the range of `p+p` or of `d+d`, and the report names which (§5: the cross total against a same-class total is the signal); if it overlaps both, experiment 3 cannot win and the pitch changes now, before any placement work |
 | 1 | What happens when a worker dies mid-load? | steady load; at T stop one worker (run once with process stop of the Ollama container, not the adapter; once with network partition) | success rate over the run, time until goodput recovers, from k6 time series | success rate of `safe_to_failover` requests stays near 100%; recovery bounded by health interval plus ejection threshold |
 | 2a | Does admission control protect goodput under overload? | single class, offered load at 3× capacity; bounded queue with deadline drop vs pass-through (experiment-only configuration: very large queue capacity, `max_queue_wait` and deadline drop disabled, cap still enforced) | goodput, client timeouts, p99 of admitted requests | with admission, goodput does not collapse and admitted p99 stays under the class deadline; without it, timeouts dominate |
 | 2b | Does the gradient limiter add anything over a fixed limit on this pool? | mixed classes with the strongest interference pair from calibrate, queue fixed; gradient limiter vs static limit = sum of caps | goodput, p99 per class | gradient beats static by a margin outside noise, or the result is "no gain on a pool with a known hard cap", which §4 predicts and which is reported as such |
@@ -645,6 +647,32 @@ Both parts of experiment 0 need only Ollama, Docker and a small script. They
 answer the two questions the whole project depends on, so they run in phase 0,
 before the proxy exists. The core-set sibling map of the laptop and the raw
 results are recorded in `experiments/probe/README.md`.
+
+### Experiment 0 protocol
+
+Fixed before measuring. The thresholds are chosen, not derived from data.
+
+- **Requests.** `prefill`: about 900 prompt tokens, `num_predict` 1. `decode`: about 20 prompt
+  tokens, `num_predict` 200. A random prefix starts every prompt. Latency is
+  `prompt_eval_duration + eval_duration` as Ollama reports it.
+- **Validity.** A request is invalid when a `decode` returns fewer than 200 tokens or a prompt
+  length is off its class. A `prefill` whose prompt time is under 10% of the round's alone median is
+  flagged as prompt reuse. Timeout 120 s per request. A case with under 80% valid requests is not
+  measurable and is reported as such, except in the 0a same-set case, where a timeout counts as a
+  latency of 120 s (a lower bound): there it is the absence of isolation, not a broken request.
+- **Cases.** Each case starts with 3 unmeasured requests. A background loop keeps exactly one
+  request in flight, starts before the first warm-up and stops after the last measured request, so
+  Ollama never queues internally (§5). Case order rotates every round.
+- **Ratios.** Every slowdown divides a case median by the alone median of the same round, so drift
+  between rounds stays out. Spread is the min–max over rounds.
+- **Recorded, not used to drop a case.** Windows page-ins and VM swap-ins per case, reported next
+  to the numbers without a threshold; both cpusets as Docker reports them.
+- **0a.** A sends one request at a time, alternating classes, 10 of each per case; B runs one
+  `prefill` loop and one `decode` loop; 3 rounds.
+- **0b.** A only, B stopped; 20 measured requests per case; 5 rounds.
+- **Thread count.** Settled in the dry run before 0a, A alone, 10 requests per class: the physical
+  core count (3) would be used if at most 15% slower than the vCPU count (6). It was 52% slower on
+  `prefill` and 19% on `decode`, so workers run 6 threads.
 
 ### Experiment 1 needs time series
 

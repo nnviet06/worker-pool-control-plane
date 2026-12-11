@@ -48,12 +48,12 @@ pitch changes. Knowing early is cheaper.
 
 ### Phase 0 — Setup and probe
 - [x] `chore/setup`: `go.mod`, Makefile, `.github/workflows`
-- [ ] `.wslconfig` memory raised, Docker Desktop verified
+- [x] `.wslconfig` memory raised, Docker Desktop verified
 - [x] Go, `make`, k6, protoc/buf on PATH in Git Bash; gcc present for `-race`
 - [ ] k6 as a Compose service on the third core set
-- [ ] `chore/probe`: core-set sibling map, `tc netem` check, Ollama on two core sets
-- [ ] `exp/0-leak-check` (0a)
-- [ ] `exp/0-pair-cost` (0b), verdict recorded in `experiments/probe/README.md`
+- [x] `chore/10-set-up-ollama`: core-set sibling map, `tc netem` check, Ollama on two core sets
+- [ ] 0a on `chore/10-set-up-ollama`
+- [ ] 0b on `chore/10-set-up-ollama`, verdict recorded in `experiments/probe/README.md`
 
 ### Phase 1 — Core
 - [ ] `feat/limiter`
