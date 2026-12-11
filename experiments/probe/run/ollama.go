@@ -113,6 +113,34 @@ func generate(ctx context.Context, client *http.Client, url, model, class string
 	rec.Invalid = check(class, g)
 }
 
+// ping sends a one-token request and returns how long the worker took to answer it.
+func ping(ctx context.Context, client *http.Client, url, model string) (time.Duration, error) {
+	body, err := json.Marshal(genRequest{Model: model, Prompt: "hi", Options: map[string]any{"num_predict": 1}})
+	if err != nil {
+		return 0, err
+	}
+	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodPost, url+"/api/generate", bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return 0, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return time.Since(start), nil
+}
+
 // check returns why a finished request does not have the shape of its class, or "" if it does.
 // A decode that stops before decodeTokens (end of sequence) would shorten its latency.
 func check(class string, g genResponse) string {

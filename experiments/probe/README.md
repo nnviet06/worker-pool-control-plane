@@ -59,6 +59,10 @@ go run ./experiments/probe/run -exp 0b -rounds 5 -n 20 -out 0b.jsonl
 go run ./experiments/probe/report -in 0a.jsonl
 ```
 
+A client timeout does not leave work behind: a 2000-token decode cut off after 5 s logged
+`cancel task`, and A's CPU was back under 0.1% at the next `docker stats` sample, about 2 s later.
+The runner still checks that both workers are idle before every case.
+
 0a moves B between core sets with `docker update --cpuset-cpus`, so its model stays loaded; B is
 idle in the `alone` case. Stop B before 0b: `docker compose -f experiments/probe/compose.yaml stop ollama-b`.
 

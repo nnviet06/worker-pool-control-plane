@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -159,6 +160,9 @@ func run(ctx context.Context, cfg config) error {
 // stops the loops and writes the case line.
 func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	fmt.Fprintf(os.Stderr, "round %d case %s\n", round, c.name)
+	if err := r.waitIdle(ctx); err != nil {
+		return err
+	}
 	if c.bSet != "" {
 		if err := r.moveB(ctx, c.bSet); err != nil {
 			return err
@@ -183,9 +187,15 @@ func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	for i := range r.cfg.warmup {
 		r.send(ctx, round, c.name, probelog.RoleWarmup, c.measured[i%len(c.measured)])
 	}
+	timeouts := map[string]int{}
 	for range r.cfg.n {
 		for _, class := range c.measured {
-			r.send(ctx, round, c.name, probelog.RoleMeasured, class)
+			if settled(c.name, timeouts[class], r.cfg.n) {
+				continue
+			}
+			if r.send(ctx, round, c.name, probelog.RoleMeasured, class).Status == probelog.StatusTimeout {
+				timeouts[class]++
+			}
 		}
 	}
 	stopBg()
@@ -204,15 +214,82 @@ func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	return nil
 }
 
-// send makes one request to A, writes it and prints a progress line.
-func (r *runner) send(ctx context.Context, round int, cas, role, class string) {
+// settled reports whether a class in the 0a same-set case has more than n/2 timeouts: its median
+// is then at least the timeout whatever the remaining requests do, so they are skipped.
+func settled(cas string, timeouts, n int) bool {
+	return cas == probelog.CaseSame && timeouts > n/2
+}
+
+// send makes one request to A, writes it, prints a progress line and returns it.
+func (r *runner) send(ctx context.Context, round int, cas, role, class string) probelog.Request {
 	rec := r.newRequest(round, cas, role, "a", class)
 	generate(ctx, r.client, r.cfg.urlA, r.cfg.model, class, r.cfg.timeout, &rec)
 	if ctx.Err() != nil {
-		return
+		return rec
 	}
 	r.write(rec)
 	fmt.Fprintf(os.Stderr, "  %-8s %-7s %7.0f ms %s %s\n", role, class, rec.LatencyMs(), rec.Status, rec.Invalid)
+	return rec
+}
+
+const (
+	idleCPU   = 5.0             // percent of one vCPU; an idle worker sits near 0
+	idlePing  = 2 * time.Second // a one-token request on an idle worker takes well under this
+	idleTries = 6
+	idleWait  = 10 * time.Second
+)
+
+// waitIdle returns once no worker is busy, so a request cut off by a timeout cannot run on into the
+// next case. It gives up after idleTries checks and stops the run; restarting is left to a person.
+func (r *runner) waitIdle(ctx context.Context) error {
+	var busy string
+	for range idleTries {
+		var err error
+		if busy, err = r.busy(ctx); err != nil || busy == "" {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "  waiting, busy:", busy)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(idleWait):
+		}
+	}
+	return fmt.Errorf("workers not idle: %s", busy)
+}
+
+// busy says what keeps the workers from idle, or returns "" when CPU is low and A answers a
+// one-token request fast. B is checked only in 0a; in 0b it is stopped.
+func (r *runner) busy(ctx context.Context) (string, error) {
+	args := []string{"stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}}", r.cfg.containerA}
+	if r.cfg.exp == "0a" {
+		args = append(args, r.cfg.containerB)
+	}
+	out, err := exec.CommandContext(ctx, "docker", args...).Output()
+	if err != nil {
+		return "", fmt.Errorf("docker stats: %w", err)
+	}
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 {
+			continue
+		}
+		cpu, err := strconv.ParseFloat(strings.TrimSuffix(f[1], "%"), 64)
+		if err != nil {
+			return "", fmt.Errorf("docker stats line %q: %w", line, err)
+		}
+		if cpu > idleCPU {
+			return fmt.Sprintf("%s at %.0f%% CPU", f[0], cpu), nil
+		}
+	}
+	d, err := ping(ctx, r.client, r.cfg.urlA, r.cfg.model)
+	if err != nil {
+		return "A: " + err.Error(), nil
+	}
+	if d > idlePing {
+		return fmt.Sprintf("A answered a one-token request in %v", d.Round(time.Millisecond)), nil
+	}
+	return "", nil
 }
 
 // loop keeps exactly one request of the class in flight on one worker until ctx ends.

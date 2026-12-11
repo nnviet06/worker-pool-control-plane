@@ -567,7 +567,7 @@ Ollama HTTP endpoint. Deployment rules that make the numbers meaningful:
 
 - Each Ollama instance is pinned to its own **core set** with
   `--cpuset-cpus`, and its thread count equals the number of vCPUs in the
-  core set, set explicitly (`num_thread`): left unset, Ollama starts one
+  core set (6 on the laptop), set explicitly (`num_thread`): left unset, Ollama starts one
   thread per physical core of the host. The physical core count of the set
   was tried in the experiment 0 dry run and rejected (see Experiment 0
   protocol in §8). Interference is then confined *inside* a worker; workers
@@ -660,9 +660,14 @@ Fixed before measuring. The thresholds are chosen, not derived from data.
   flagged as prompt reuse. Timeout 120 s per request. A case with under 80% valid requests is not
   measurable and is reported as such, except in the 0a same-set case, where a timeout counts as a
   latency of 120 s (a lower bound): there it is the absence of isolation, not a broken request.
-- **Cases.** Each case starts with 3 unmeasured requests. A background loop keeps exactly one
-  request in flight, starts before the first warm-up and stops after the last measured request, so
-  Ollama never queues internally (§5). Case order rotates every round.
+  Once a class has more than half its requests of a round timed out in that case, its median is
+  settled at 120 s or more, and its remaining requests of the round are skipped.
+- **Cases.** Before each case both workers must be idle: CPU under 5% and a one-token request to A
+  answered in under 2 s, checked for up to a minute; otherwise the run stops, so a request cut off
+  by a timeout cannot run on into the next case. Each case starts with 3 unmeasured requests. A
+  background loop keeps exactly one request in flight, starts before the first warm-up and stops
+  after the last measured request, so Ollama never queues internally (§5). Case order rotates
+  every round.
 - **Ratios.** Every slowdown divides a case median by the alone median of the same round, so drift
   between rounds stays out. Spread is the min–max over rounds.
 - **Recorded, not used to drop a case.** Windows page-ins and VM swap-ins per case, reported next
