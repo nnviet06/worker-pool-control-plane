@@ -1,0 +1,38 @@
+exp 0a, model llama32-1b-q4-t6, 3 rounds
+
+round  case   class    used   timeout  invalid  wall median ms  prompt ms  eval ms
+1      alone  decode   10/10  0        0        8495            99         8371
+1      alone  prefill  10/10  0        0        4185            4168       0
+1      cross  decode   10/10  0        0        9193            136        9032
+1      cross  prefill  10/10  0        0        5466            5448       0
+1      same   decode   6/6    6        0        >=60000         NaN        NaN
+1      same   prefill  10/10  0        0        9249            8985       0
+2      alone  decode   10/10  0        0        8143            106        8015
+2      alone  prefill  10/10  0        0        4260            4252       0
+2      cross  decode   10/10  0        0        9311            154        9150
+2      cross  prefill  10/10  0        0        5626            5615       0
+2      same   decode   6/6    6        0        >=60000         NaN        NaN
+2      same   prefill  10/10  0        0        8910            8859       0
+3      alone  decode   10/10  0        0        8031            94         7933
+3      alone  prefill  10/10  0        0        4211            4189       0
+3      cross  decode   10/10  0        0        9176            139        9026
+3      cross  prefill  10/10  0        0        5464            5450       0
+3      same   decode   6/6    6        0        >=60000         NaN        NaN
+3      same   prefill  10/10  0        0        9749            8812       0
+
+round  case   cpuset A  cpuset B  VM swap-in pages  host page-ins/s mean  max    host avail min MB
+1      alone  2-7       8-13      106               1271                  92195  610
+1      cross  2-7       8-13      91                283                   4161   583
+1      same   2-7       2-7       51                4689                  37149  1028
+2      alone  2-7       8-13      55                2912                  13947  1528
+2      cross  2-7       8-13      60                6087                  12374  1022
+2      same   2-7       2-7       37                3771                  15752  1092
+3      alone  2-7       8-13      50                107                   4967   1112
+3      cross  2-7       8-13      46                107                   4096   1230
+3      same   2-7       2-7       42                156                   23875  1178
+
+prefill requests flagged for prompt reuse: 0
+
+prefill: cross [1.31 1.32 1.30] min 1.30 max 1.32, same [2.21 2.09 2.32] min 2.09 max 2.32, pass
+decode: cross [1.08 1.14 1.14] min 1.08 max 1.14, same [>=7.06 >=7.37 >=7.47] min 7.06 max 7.47 (has lower bounds), pass
+verdict 0a: pass

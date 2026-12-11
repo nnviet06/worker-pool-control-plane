@@ -692,6 +692,18 @@ Fixed before measuring. The thresholds are chosen, not derived from data.
   second time in alternating blocks after the prompt store was turned off: 3 threads were 64%
   slower on `prefill` and 27% on `decode` (52% and 19% the first time), so workers run 6 threads.
 
+### Experiment 0 results
+
+Run on 2026-12-11; numbers and caveats in `experiments/probe/README.md`.
+
+- **0a passes.** Same-set slowdown 2.09–2.32 for `prefill` and at least 7.06 for `decode`;
+  cross-set 1.30–1.32 and 1.08–1.14. Isolation is strong but not complete.
+- **0b passes.** `p+d` is at least 8.34 against 3.94–4.09 for `p+p` and 2.33–2.39 for `d+d`. The
+  cost comes from llama-server serving prompt processing first: a `decode` next to a continuous
+  `prefill` loop is starved, a `prefill` next to a `decode` is not slowed. The scorer therefore
+  keeps classes apart on a worker. `s[decode][prefill]` is only a lower bound for a prefill loop
+  that never pauses; `calibrate` measures it at the served mix.
+
 ### Experiment 1 needs time series
 
 Recovery time is the gap between the moment a worker stops and the moment

@@ -73,11 +73,19 @@ idle in the `alone` case. Stop B before 0b: `docker compose -f experiments/probe
 
 ## Measurement conditions
 
-- Only Docker Desktop and the terminal open on Windows.
-- One unmeasured warm-up batch before each measured batch: Windows keeps part of the VM's memory
-  out of RAM and pages it back in under load.
-- Windows `Pages Input/sec` and the VM's `pswpin` counter recorded during every batch; a batch with a
-  paging spike is flagged.
+- Only Docker Desktop and the terminal open on Windows; laptop on AC, lid open.
+- Sleep and hibernate off on AC for the run, back to their values after it (10 and 15 minutes on
+  this laptop; read them first with `powercfg /query SCHEME_CURRENT SUB_SLEEP`):
+
+  ```
+  powercfg -change -standby-timeout-ac 0
+  powercfg -change -hibernate-timeout-ac 0
+  ```
+
+- Unmeasured warm-up requests before each case: Windows keeps part of the VM's memory out of RAM
+  and pages it back in under load.
+- Windows `Pages Input/sec` and the VM's `pswpin` counter recorded for every case and reported next
+  to the numbers, without a threshold.
 - Every configuration repeated and reported with its spread; numbers are indicative, not exact.
 
 ## Setup observations (not results)
@@ -98,4 +106,54 @@ only as a record of the setup and are not compared with the results.
 
 ## Results
 
-Not run yet: 0a, 0b.
+Run on 2026-12-11 with the protocol in design §8. Raw lines and reports are in `results/`; the
+reports regenerate from the JSONL with the report command above. Slowdowns are wall-clock medians
+over the alone median of the same round; `>=` marks a lower bound from timeouts.
+
+### 0a: core sets isolate the workers — pass
+
+3 rounds, 10 requests per class per case.
+
+| Class | cross set, per round | same set, per round |
+|---|---|---|
+| prefill | 1.31, 1.32, 1.30 | 2.21, 2.09, 2.32 |
+| decode | 1.08, 1.14, 1.14 | >=7.06, >=7.37, >=7.47 (every request timed out) |
+
+- Isolation is strong but not complete: on another core set, B still slows A's prefill by about
+  30% and its decode by 8–14%, most likely through shared memory bandwidth and L3.
+- No invalid request and no prompt reuse flag. Cpusets matched the plan in every case; VM swap-in
+  37–106 pages per case.
+- Windows paged heavily in rounds 1 and 2 (mean 283–6087 page-ins/s per case, peaks up to 92 195)
+  and little in round 3 (mean 107–156); round 3's ratios match the other two.
+
+### 0b: class pairs differ in cost — pass
+
+5 rounds, 20 requests per case, B stopped.
+
+| Entry | per round | range |
+|---|---|---|
+| s[p][p] | 1.99, 2.04, 1.98, 2.01, 1.97 | 1.97–2.04 |
+| s[p][d] | 1.01, 1.05, 1.01, 1.04, 1.01 | 1.01–1.05 |
+| s[d][p] | >=7.33, >=7.47, >=7.42, >=7.51, >=7.49 | lower bounds only |
+| s[d][d] | 1.16, 1.18, 1.18, 1.19, 1.20 | 1.16–1.20 |
+| p+p | 3.98, 4.09, 3.95, 4.02, 3.94 | 3.94–4.09 |
+| p+d | >=8.34 to >=8.55 | at least 8.34 |
+| d+d | 2.33, 2.36, 2.35, 2.38, 2.39 | 2.33–2.39 |
+
+The lowest p+d bound lies above both same-class ranges, so p+d is apart from p+p and from d+d.
+No invalid request and no prompt reuse flag; VM swap-in 8–185 pages per case.
+
+### What the numbers say
+
+- The pair signal is large, and it comes from llama-server's scheduling, not from two classes
+  sharing hardware well or badly. llama-server processes one prompt at a time and serves prompt
+  processing first: a decode next to a continuous prefill loop gets almost no turns and times out,
+  while a prefill next to a decode barely notices it (1.01).
+- Two prefills queue behind each other: s[p][p] is about 2 on the wall clock while Ollama's
+  `prompt_eval_duration` stays near the alone value, because it leaves out the wait. Ollama's
+  timings are kept in the JSONL for diagnosis only.
+- A placement policy that follows this table keeps classes apart on a worker (p with p, d with d);
+  mixing them is the expensive choice.
+- s[d][p] was measured against a prefill loop that never pauses, the worst case. Under a real mix,
+  decode runs in the gaps between prefills, so `calibrate` must measure it at the mix it will
+  serve; 7.3 is a lower bound for one extreme, not a table value.

@@ -52,8 +52,8 @@ pitch changes. Knowing early is cheaper.
 - [x] Go, `make`, k6, protoc/buf on PATH in Git Bash; gcc present for `-race`
 - [ ] k6 as a Compose service on the third core set
 - [x] `chore/10-set-up-ollama`: core-set sibling map, `tc netem` check, Ollama on two core sets
-- [ ] 0a on `chore/10-set-up-ollama`
-- [ ] 0b on `chore/10-set-up-ollama`, verdict recorded in `experiments/probe/README.md`
+- [x] 0a on `chore/10-set-up-ollama`: pass
+- [x] 0b on `chore/10-set-up-ollama`: pass, verdict recorded in `experiments/probe/README.md`
 
 ### Phase 1 — Core
 - [ ] `feat/limiter`
