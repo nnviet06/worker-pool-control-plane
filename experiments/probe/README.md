@@ -35,6 +35,10 @@ from 0.6 ms to 100.4 ms, `loss 100%` dropped every packet. No toxiproxy needed.
   requests per class: 3 threads gave prefill 6607 ms and decode 10095 ms median against 4359 ms and
   8491 ms with 6, over the 15% limit (design §8, Experiment 0 protocol), so 6 stays.
 - `OLLAMA_NUM_PARALLEL=2`, `OLLAMA_KEEP_ALIVE=-1` so the model never unloads between runs.
+- `LLAMA_ARG_CACHE_RAM=0`: the `llama-server` inside Ollama keeps past prompts in RAM by default,
+  up to 8 GB. With a random prefix on every request it only grows: in one smoke run it reached 113
+  prompts and 2.9 GB, filled the VM's swap and stalled the VM. With the variable set, the worker's
+  log at model load reports the prompt store as disabled.
 
 ## Run
 
@@ -77,7 +81,9 @@ idle in the `alone` case. Stop B before 0b: `docker compose -f experiments/probe
 
 ## Setup observations (not results)
 
-Single requests, worker timings from Ollama, before the measurement scripts exist.
+Single requests, worker timings from Ollama, before the measurement scripts exist. All taken with
+the prompt store still on (see above), so memory pressure may have inflated them; they are kept
+only as a record of the setup and are not compared with the results.
 
 | Case | Prefill, 912 tokens | Decode, 200 tokens |
 |---|---|---|

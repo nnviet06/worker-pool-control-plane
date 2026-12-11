@@ -7,6 +7,9 @@ x-ollama: &ollama
   environment:
     OLLAMA_NUM_PARALLEL: "2"
     OLLAMA_KEEP_ALIVE: "-1"
+    # llama-server keeps up to 8 GB of past prompts in RAM by default; with a random prefix on
+    # every request it only grows, until the VM swaps. 0 turns it off.
+    LLAMA_ARG_CACHE_RAM: "0"
   volumes:
     - ollama-models:/root/.ollama
     - ./Modelfile:/probe/Modelfile:ro

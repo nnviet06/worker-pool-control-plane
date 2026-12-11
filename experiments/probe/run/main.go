@@ -137,6 +137,7 @@ func run(ctx context.Context, cfg config) error {
 		if err := r.host.start(ctx); err != nil {
 			fmt.Fprintln(os.Stderr, "host paging off:", err)
 		}
+		defer r.host.stop()
 	}
 	if cfg.exp == "0a" {
 		defer r.moveB(context.Background(), cfg.setB) // never leave B on A's core set

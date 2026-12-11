@@ -585,6 +585,8 @@ Ollama HTTP endpoint. Deployment rules that make the numbers meaningful:
 - The adapter's gRPC health service reports `SERVING` only when a light probe
   to its Ollama endpoint returns within a timeout. Without that, a hung Ollama
   behind a live adapter would keep reporting `SERVING` and never be ejected.
+- The prompt store of `llama-server` is off (`LLAMA_ARG_CACHE_RAM=0`). On by default, it keeps every
+  past prompt in RAM; with a random prefix on every request it only grows, until the worker swaps.
 - Prometheus and Tempo are down during measured runs.
 
 **WSL2 caveat.** Docker on Windows runs inside a WSL2 virtual machine.

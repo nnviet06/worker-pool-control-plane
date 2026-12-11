@@ -39,19 +39,28 @@ type hostSampler struct {
 	mu      sync.Mutex
 	pagesIn []float64
 	availMB []float64
+
+	cancel context.CancelFunc
+	done   chan struct{} // closed once the sampling process has exited
 }
 
-// start samples until ctx ends; if the process cannot start the sampler stays empty.
+// start samples until stop is called or ctx ends; if the process cannot start the sampler stays
+// empty.
 func (h *hostSampler) start(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", hostScript)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
+		cancel()
 		return err
 	}
 	if err := cmd.Start(); err != nil {
+		cancel()
 		return err
 	}
+	h.cancel, h.done = cancel, make(chan struct{})
 	go func() {
+		defer close(h.done)
 		sc := bufio.NewScanner(out)
 		for sc.Scan() {
 			f := strings.Fields(sc.Text())
@@ -74,6 +83,16 @@ func (h *hostSampler) start(ctx context.Context) error {
 		_ = cmd.Wait()
 	}()
 	return nil
+}
+
+// stop ends the sampling process and waits for it to exit. Without the wait, the process
+// outlives a runner that returns from main and keeps querying WMI every second.
+func (h *hostSampler) stop() {
+	if h.cancel == nil {
+		return
+	}
+	h.cancel()
+	<-h.done
 }
 
 // reset drops the samples taken so far.
