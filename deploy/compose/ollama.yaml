@@ -1,0 +1,64 @@
+# The proxy in front of two Ollama workers, set up as in experiment 0 (experiments/probe).
+# Needs the ollama-models volume with llama32-1b-q4-t6, created by the probe setup.
+name: wpcp-ollama
+
+x-ollama: &ollama
+  image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+  environment:
+    OLLAMA_NUM_PARALLEL: "2"
+    OLLAMA_KEEP_ALIVE: "-1"
+    LLAMA_ARG_CACHE_RAM: "0" # prompt store off, or it grows until the VM swaps
+  volumes:
+    - ollama-models:/root/.ollama
+
+x-adapter: &adapter
+  build:
+    context: ../..
+    dockerfile: deploy/compose/Dockerfile
+    target: ollama-adapter
+  image: wpcp-ollama-adapter
+  cpuset: "0-1,14-15"
+
+services:
+  ollama-a:
+    <<: *ollama
+    container_name: wpcp-ollama-a
+    cpuset: "2-7"
+
+  ollama-b:
+    <<: *ollama
+    container_name: wpcp-ollama-b
+    cpuset: "8-13"
+
+  adapter-a:
+    <<: *adapter
+    command: ["-grpc", "0.0.0.0:50051", "-ollama", "http://ollama-a:11434"]
+
+  adapter-b:
+    <<: *adapter
+    command: ["-grpc", "0.0.0.0:50051", "-ollama", "http://ollama-b:11434"]
+
+  wpcp:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile
+      target: wpcp
+    image: wpcp
+    cpuset: "0-1,14-15"
+    command:
+      - -listen=0.0.0.0:8080
+      - -admin=0.0.0.0:9090
+      - -workers=a=adapter-a:50051,b=adapter-b:50051
+      - -deadline=60s
+      - -attempt-timeout=30s
+      - -probe-timeout=400ms
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - adapter-a
+      - adapter-b
+
+volumes:
+  ollama-models:
+    external: true
