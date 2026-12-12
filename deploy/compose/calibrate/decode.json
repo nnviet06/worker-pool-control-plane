@@ -1,0 +1,1 @@
+{"prompt": "[{{nonce}}] Write a long story about a ship.", "raw": true, "options": {"num_predict": 200, "temperature": 0}}

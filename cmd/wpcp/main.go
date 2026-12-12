@@ -1,4 +1,4 @@
-// Command wpcp is the worker pool control plane proxy.
+// Command wpcp is the worker pool control plane proxy; `wpcp calibrate` measures a slowdown table.
 package main
 
 import (
@@ -44,6 +44,9 @@ type config struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "calibrate" {
+		os.Exit(runCalibrate(os.Args[2:]))
+	}
 	var cfg config
 	flag.StringVar(&cfg.listen, "listen", "127.0.0.1:8080", "proxy listen address")
 	flag.StringVar(&cfg.admin, "admin", "127.0.0.1:9090", "admin listen address for /debug/state")
