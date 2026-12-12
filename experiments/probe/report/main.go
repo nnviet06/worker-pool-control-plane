@@ -1,5 +1,5 @@
-// Command report reads one experiment 0 JSONL file and prints per-round medians, paging, the
-// per-round slowdowns and the verdict against the pass criteria in design §8.
+// Command report reads one experiment 0 JSONL file and prints per-round medians, paging, slowdowns.
+// It ends with the verdict against the pass criteria in design §8.
 //
 //	go run ./experiments/probe/report -in 0a.jsonl
 package main

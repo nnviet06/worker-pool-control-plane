@@ -13,8 +13,8 @@ func row(metric string, ts int64, ms float64, scenario, status string) string {
 	return fmt.Sprintf("%s,%d,%f,,,,true,,POST,u,HTTP/1.1,%s,,%s,,,u,,\n", metric, ts, ms, scenario, status)
 }
 
-// k6CSV builds 10 requests of 100ms per second from second 100 to 110, okAt(sec) of them with
-// status 200, and a fault request at second 103.
+// k6CSV builds 10 requests per second from second 100 to 110, okAt(sec) of them with status 200.
+// A fault request sits at second 103.
 func k6CSV(okAt func(sec int64) int) string {
 	var b strings.Builder
 	b.WriteString(header)

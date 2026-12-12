@@ -40,8 +40,8 @@ type genResponse struct {
 	Error              string `json:"error"`
 }
 
-// prompt returns a prompt of the class and its num_predict. The random prefix comes first so
-// Ollama cannot reuse a stored prompt prefix (design §5).
+// prompt returns a prompt of the class and its num_predict.
+// The random prefix comes first so Ollama cannot reuse a stored prompt prefix (design §5).
 func prompt(class string) (string, int) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[%016x] ", rand.Uint64())
