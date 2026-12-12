@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math/rand/v2"
 
+	"github.com/nnviet06/worker-pool-control-plane/internal/picker/slowdown"
 	"github.com/nnviet06/worker-pool-control-plane/internal/pool"
 )
 
@@ -19,6 +20,20 @@ type LeastInFlight struct{}
 // Score implements Scorer.
 func (LeastInFlight) Score(w pool.State, _ pool.Class) float64 {
 	return float64(w.InFlight + 1)
+}
+
+// Contention scores a worker by its load and how much the new and running requests slow each other.
+type Contention struct {
+	Table *slowdown.Table
+}
+
+// Score implements Scorer; with cap 2 at most one class is running, and an empty worker counts 2.
+func (s Contention) Score(w pool.State, c pool.Class) float64 {
+	pair := 2.0
+	for r := range w.ByClass {
+		pair = s.Table.Ratio(string(r), string(c)) + s.Table.Ratio(string(c), string(r))
+	}
+	return float64(w.InFlight+1) * pair
 }
 
 var (

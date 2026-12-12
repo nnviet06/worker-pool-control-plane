@@ -8,7 +8,9 @@ x-fakeworker: &fakeworker
     dockerfile: deploy/compose/Dockerfile
     target: fakeworker
   image: wpcp-fakeworker
-  command: ["-grpc", "0.0.0.0:50051", "-admin", "0.0.0.0:8081"]
+  command: ["-grpc", "0.0.0.0:50051", "-admin", "0.0.0.0:8081", "-slowdown", "/slowdown.json"]
+  volumes:
+    - ./slowdown.json:/slowdown.json:ro
 
 services:
   wpcp:

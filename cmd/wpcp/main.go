@@ -38,6 +38,9 @@ type config struct {
 	health         health.Config
 	budgetFloor    int
 	budgetFraction float64
+	scorerName     string
+	slowdownPath   string
+	scorer         picker.Scorer
 }
 
 func main() {
@@ -60,6 +63,8 @@ func main() {
 	flag.DurationVar(&cfg.health.EjectMax, "eject-max", time.Minute, "longest ejection period")
 	flag.IntVar(&cfg.budgetFloor, "failover-budget-floor", 2, "second attempts always allowed at once")
 	flag.Float64Var(&cfg.budgetFraction, "failover-budget-fraction", 0.1, "second attempts allowed as a fraction of requests in flight")
+	flag.StringVar(&cfg.scorerName, "scorer", "leastinflight", "placement scorer: leastinflight or contention")
+	flag.StringVar(&cfg.slowdownPath, "slowdown", "", "slowdown table file for the contention scorer")
 	flag.Parse()
 	cfg.ingress.SendFloor = cfg.queue.SendFloor
 	if len(cfg.workers) == 0 {
@@ -69,6 +74,10 @@ func main() {
 		log.Fatal("wpcp: -sweep must be positive")
 	}
 	if err := cfg.health.Validate(); err != nil {
+		log.Fatal("wpcp: ", err)
+	}
+	var err error
+	if cfg.scorer, err = newScorer(cfg.scorerName, cfg.slowdownPath, cfg.cap); err != nil {
 		log.Fatal("wpcp: ", err)
 	}
 	if err := run(cfg); err != nil {
@@ -97,9 +106,9 @@ func run(cfg config) error {
 	go checker.Run(ctx)
 	p := pool.New(workers...)
 	lim := limiter.NewStatic(len(workers) * cfg.cap)
-	ctrl := admission.New(p, picker.New(p, picker.LeastInFlight{}), lim, cfg.queue, time.Now)
+	ctrl := admission.New(p, picker.New(p, cfg.scorer), lim, cfg.queue, time.Now)
 	go ctrl.Run(ctx, cfg.sweep)
-	log.Printf("wpcp: %d workers, limit %d", len(workers), lim.Limit())
+	log.Printf("wpcp: %d workers, limit %d, scorer %s", len(workers), lim.Limit(), cfg.scorerName)
 
 	proxyMux := http.NewServeMux()
 	budget := health.NewBudget(cfg.budgetFloor, cfg.budgetFraction, ctrl.InFlight)
