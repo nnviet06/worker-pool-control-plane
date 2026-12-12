@@ -37,7 +37,8 @@ func WriteReport(w io.Writer, cfg Config, res Result) {
 		}
 	}
 
-	fmt.Fprintf(w, "\ninvalid requests %d, prompt reuse flags %d\n", res.Invalid, res.Reuse)
+	fmt.Fprintf(w, "\ninvalid requests %d, timeouts %d (counted at the timeout), prompt reuse flags %d\n",
+		res.Invalid, res.Timeouts, res.Reuse)
 	if len(res.Fail) > 0 {
 		fmt.Fprintln(w, "result: FAIL, no table written")
 		for _, f := range res.Fail {

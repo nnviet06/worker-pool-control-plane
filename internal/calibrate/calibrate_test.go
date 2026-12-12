@@ -104,7 +104,7 @@ func requests(n int, wall float64) []Record {
 }
 
 func cfgPD() Config {
-	return Config{Classes: []string{"p", "d"}, Busy: 0.8}
+	return Config{Classes: []string{"p", "d"}, Busy: 0.8, Timeout: 10 * time.Second}
 }
 
 // casesPD builds one round where p alone takes 100ms and d alone 200ms, with known pair times.
@@ -141,15 +141,42 @@ func TestAnalyzeWritesRunningRowMeasuredColumn(t *testing.T) {
 	}
 }
 
+func TestAnalyzeCountsTimeoutsAtTheTimeout(t *testing.T) {
+	cases := casesPD(1)
+	q := cases[3].Requests // d next to p; d alone takes 200ms
+	q[0].WallMs, q[1].WallMs, q[2].WallMs = 400, 500, 600
+	q[3].Status, q[4].Status = StatusTimeout, StatusTimeout
+	res := Analyze(cfgPD(), cases)
+	if len(res.Fail) > 0 || res.Timeouts != 2 {
+		t.Fatalf("fail %v, timeouts %d; want a table with 2 timeouts", res.Fail, res.Timeouts)
+	}
+	// Valid requests alone would give a median of 500ms; with the timeouts it is 600ms.
+	if got := res.Table.Ratio("p", "d"); math.Abs(got-3) > 1e-9 {
+		t.Errorf("Ratio(p, d) = %v, want 3", got)
+	}
+}
+
 func TestAnalyzeFailsWithoutTable(t *testing.T) {
 	timedOut := casesPD(1)
-	timedOut[3].Requests[0].Status = StatusTimeout
+	for i := range 3 {
+		timedOut[3].Requests[i].Status = StatusTimeout
+	}
+	timedOutEven := casesPD(1)
+	timedOutEven[3].Requests = timedOutEven[3].Requests[:4]
+	for i := range 2 {
+		timedOutEven[3].Requests[i].Status = StatusTimeout
+	}
+	aloneTimedOut := casesPD(1)
+	aloneTimedOut[1].Requests[0].Status = StatusTimeout
 	tooFewValid := casesPD(1)
 	for i := range 2 {
 		tooFewValid[2].Requests[i].Invalid = "generated 1 tokens, want 200"
 	}
 	missing := casesPD(1)[:5]
-	for name, cases := range map[string][]Case{"timeout": timedOut, "too few valid": tooFewValid, "missing case": missing} {
+	for name, cases := range map[string][]Case{
+		"timeouts at the median": timedOut, "timeouts at the even median": timedOutEven,
+		"timeout alone": aloneTimedOut, "too few valid": tooFewValid, "missing case": missing,
+	} {
 		res := Analyze(cfgPD(), cases)
 		if len(res.Fail) == 0 || res.Table != nil {
 			t.Errorf("%s: fail %v, table %v; want a failure and no table", name, res.Fail, res.Table)
