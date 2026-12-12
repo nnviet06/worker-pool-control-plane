@@ -1,9 +1,10 @@
-// Worker death under steady load: one worker is stopped with POST /die partway through the run.
+// Worker death under steady load: one worker is stopped partway through the run.
 //
 //   k6 run -e RATE=10 -e DURATION=30s -e DIE_AT=10s experiments/k6/worker-death.js
 //
 // TARGET is the proxy, DIE_URL the admin address of the worker to stop.
 // SAFE=false sends requests without X-Wpcp-Safe-To-Failover, for comparison.
+// FAULT=none sends load only, for a worker stopped by experiments/faults/stop-worker.sh.
 import http from 'k6/http';
 import { Rate, Trend } from 'k6/metrics';
 
@@ -24,16 +25,18 @@ export const options = {
       duration: __ENV.DURATION || '30s',
       preAllocatedVUs: 50,
     },
-    fault: {
-      executor: 'shared-iterations',
-      exec: 'fault',
-      iterations: 1,
-      vus: 1,
-      startTime: __ENV.DIE_AT || '10s',
-    },
   },
   summaryTrendStats: ['count', 'med', 'p(99)', 'max'],
 };
+if (__ENV.FAULT !== 'none') {
+  options.scenarios.fault = {
+    executor: 'shared-iterations',
+    exec: 'fault',
+    iterations: 1,
+    vus: 1,
+    startTime: __ENV.DIE_AT || '10s',
+  };
+}
 
 export function load() {
   const headers = { 'X-Wpcp-Class': 'default' };

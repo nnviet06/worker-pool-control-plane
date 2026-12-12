@@ -1,0 +1,42 @@
+# The proxy in front of two fakeworkers, for development and fault injection.
+# A worker stopped by /die or docker stop stays down: no restart policy.
+name: wpcp
+
+x-fakeworker: &fakeworker
+  build:
+    context: ../..
+    dockerfile: deploy/compose/Dockerfile
+    target: fakeworker
+  image: wpcp-fakeworker
+  command: ["-grpc", "0.0.0.0:50051", "-admin", "0.0.0.0:8081"]
+
+services:
+  wpcp:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile
+      target: wpcp
+    image: wpcp
+    container_name: wpcp
+    command:
+      - -listen=0.0.0.0:8080
+      - -admin=0.0.0.0:9090
+      - -workers=a=fakeworker-a:50051,b=fakeworker-b:50051
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - fakeworker-a
+      - fakeworker-b
+
+  fakeworker-a:
+    <<: *fakeworker
+    container_name: fakeworker-a
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  fakeworker-b:
+    <<: *fakeworker
+    container_name: fakeworker-b
+    ports:
+      - "127.0.0.1:8082:8081"

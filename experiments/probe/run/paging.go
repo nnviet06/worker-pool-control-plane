@@ -44,8 +44,7 @@ type hostSampler struct {
 	done   chan struct{} // closed once the sampling process has exited
 }
 
-// start samples until stop is called or ctx ends; if the process cannot start the sampler stays
-// empty.
+// start samples until stop is called or ctx ends; the sampler stays empty if the process fails.
 func (h *hostSampler) start(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", hostScript)
@@ -85,8 +84,8 @@ func (h *hostSampler) start(ctx context.Context) error {
 	return nil
 }
 
-// stop ends the sampling process and waits for it to exit. Without the wait, the process
-// outlives a runner that returns from main and keeps querying WMI every second.
+// stop ends the sampling process and waits for it to exit.
+// Without the wait, the process outlives the runner and keeps querying WMI every second.
 func (h *hostSampler) stop() {
 	if h.cancel == nil {
 		return

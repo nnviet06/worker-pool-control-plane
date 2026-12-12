@@ -36,8 +36,8 @@ type group struct {
 	lat, prompt, eval            []float64 // lat: wall-clock; prompt, eval: Ollama, diagnosis only
 }
 
-// val is a median, slowdown or pair total. When lower is set the true value is at least v: it
-// came from a median that timeouts reach, so it must never be read as an exact number.
+// val is a median, slowdown or pair total; with lower set, the true value is at least v.
+// It came from a median that timeouts reach, so it is never read as an exact number.
 type val struct {
 	v     float64
 	lower bool
@@ -59,8 +59,7 @@ func (g *group) measurable(minValid float64) bool {
 }
 
 // groupMeasured sorts measured requests into groups; warm-up and background lines are skipped.
-// In a bounded case (probelog.Bounded) a timeout counts as a latency of timeoutMs, a lower bound:
-// there it is extreme contention, not a broken request. Elsewhere it counts against the case.
+// A timeout counts as a lower bound of timeoutMs in a bounded case, and against the case elsewhere.
 func groupMeasured(reqs []probelog.Request, timeoutMs float64) map[key]*group {
 	groups := map[key]*group{}
 	for _, q := range reqs {
@@ -135,8 +134,8 @@ func rounds(groups map[key]*group) []int {
 	return rs
 }
 
-// slowdowns returns, per round, the median latency of class in cas over its median in base. The
-// base cases run alone and are never bounded, so a ratio is a lower bound exactly when cas is.
+// slowdowns returns, per round, the median latency of class in cas over its median in base.
+// Base cases run alone and are never bounded, so a ratio is a lower bound exactly when cas is.
 func slowdowns(groups map[key]*group, rs []int, cas, base, class string, minValid float64) ([]val, error) {
 	out := make([]val, 0, len(rs))
 	for _, r := range rs {
@@ -172,9 +171,8 @@ func values(xs []val) []float64 {
 	return out
 }
 
-// apart compares the min–max ranges of a and b over rounds: pass when they are apart, fail when
-// they overlap, inconclusive when a lower bound is involved and does not settle it. A range with
-// lower bounds can only be shown to lie above the other, and never when both have them.
+// apart returns pass when the ranges of a and b over rounds are apart and fail when they overlap.
+// It returns inconclusive when a lower bound leaves it open; a bounded range can only lie above.
 func apart(a, b []val) outcome {
 	la, lb := anyLower(a), anyLower(b)
 	switch {
@@ -195,11 +193,8 @@ type verdictClass0a struct {
 	result      outcome
 }
 
-// verdict0a applies the 0a criterion to each class. A class passes when its lowest same-set
-// slowdown reaches the floor, lies above every cross-set slowdown, and its excess over 1 is at
-// least ratio times the highest cross-set excess. Each condition only gets easier as same grows,
-// so lower bounds that meet it pass; lower bounds that miss it are inconclusive, not a fail.
-// 0a passes when both classes pass and fails when either fails.
+// verdict0a applies the 0a criterion of design §8 to each class; 0a passes when both classes pass.
+// A lower bound that misses is inconclusive: each condition gets easier as same-set slowdown grows.
 func verdict0a(groups map[key]*group, rs []int, th thresholds) ([]verdictClass0a, outcome, error) {
 	var out []verdictClass0a
 	results := map[outcome]bool{}
@@ -242,9 +237,8 @@ type verdictResult0b struct {
 // add sums two values; the sum is a lower bound when either part is.
 func add(a, b val) val { return val{a.v + b.v, a.lower || b.lower} }
 
-// verdict0b computes the four entries and three pair totals per round. 0b passes when the p+d
-// range is apart from the p+p range or from the d+d range, fails when it overlaps both, and is
-// inconclusive otherwise.
+// verdict0b computes the four entries and three pair totals per round and the 0b verdict.
+// 0b passes when p+d is apart from p+p or d+d, fails when it overlaps both, else is inconclusive.
 func verdict0b(groups map[key]*group, rs []int, minValid float64) (verdictResult0b, error) {
 	var v verdictResult0b
 	var err error
@@ -278,8 +272,8 @@ func verdict0b(groups map[key]*group, rs []int, minValid float64) (verdictResult
 	return v, nil
 }
 
-// reuseFlags counts valid measured prefills whose prompt time is below frac of the median prompt
-// time of prefill in the base case of the same round: a sign the prompt prefix was reused.
+// reuseFlags counts measured prefills with prompt time under frac of the round's base median.
+// Such a fast prompt is a sign the prompt prefix was reused.
 func reuseFlags(reqs []probelog.Request, base string, frac float64) int {
 	baseline := map[int][]float64{}
 	for _, q := range reqs {

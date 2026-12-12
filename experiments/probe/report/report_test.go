@@ -259,8 +259,7 @@ func TestVerdict0b(t *testing.T) {
 	})
 }
 
-// starved builds 0b rounds where every d|p decode times out after timeout ms, so s[d][p] is only
-// known to be at least timeout/100.
+// starved builds 0b rounds where every d|p decode times out, so s[d][p] is at least timeout/100.
 func starved(rounds int) []probelog.Request {
 	ones := make([]float64, rounds)
 	pp := make([]float64, rounds)
@@ -294,8 +293,7 @@ func TestVerdict0bLowerBoundAboveSameClassMaxPasses(t *testing.T) {
 
 func TestVerdict0bLowerBoundUnderSameClassMaxIsInconclusive(t *testing.T) {
 	// s[d][p] >= 250/100 = 2.5, so p+d >= 3.5: under the p+p max of 4.2, unknown against it.
-	// d+d stays at exactly 2, under p+d; that alone would pass, so remove it from the picture by
-	// making d+d alike: dd = 1.75 gives 3.5, which a lower bound of 3.5 cannot clear either.
+	// d+d = 2 would pass on its own, so dd = 1.75 makes it 3.5, which p+d >= 3.5 cannot clear.
 	var rs []probelog.Request
 	for _, q := range starved(3) {
 		if q.Case == probelog.CaseDD {

@@ -85,9 +85,8 @@ type Request struct {
 	Invalid      string    `json:"invalid,omitempty"`
 }
 
-// Bounded reports whether a timeout in the case counts as a latency of at least the timeout: the
-// cases where A shares its cores or its other slot, so a timeout is extreme contention there, not
-// a broken request.
+// Bounded reports whether a timeout in the case counts as a latency of at least the timeout.
+// These are the cases where A shares its cores or its other slot: a timeout there is contention.
 func Bounded(cas string) bool {
 	switch cas {
 	case CaseSame, CasePP, CasePD, CaseDP, CaseDD:
