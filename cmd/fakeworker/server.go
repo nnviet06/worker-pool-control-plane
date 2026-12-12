@@ -9,18 +9,20 @@ import (
 	"google.golang.org/grpc/status"
 
 	workerpb "github.com/nnviet06/worker-pool-control-plane/api/proto"
+	"github.com/nnviet06/worker-pool-control-plane/internal/picker/slowdown"
 )
 
-// server answers Execute after a fixed latency per class, running at most cap requests at once.
+// server answers Execute after a latency per class, slowed by its neighbours, at most cap at once.
 // It rejects the rest: the proxy holds the cap, so an overflow means a proxy bug.
 type server struct {
 	workerpb.UnimplementedWorkerServer
 	latency latencyFlag
+	model   *model
 	slots   chan struct{}
 }
 
-func newServer(latency latencyFlag, capacity int) *server {
-	return &server{latency: latency, slots: make(chan struct{}, capacity)}
+func newServer(latency latencyFlag, capacity int, table *slowdown.Table) *server {
+	return &server{latency: latency, model: newModel(table), slots: make(chan struct{}, capacity)}
 }
 
 func (s *server) Execute(ctx context.Context, req *workerpb.ExecuteRequest) (*workerpb.ExecuteResponse, error) {
@@ -32,12 +34,8 @@ func (s *server) Execute(ctx context.Context, req *workerpb.ExecuteRequest) (*wo
 	defer func() { <-s.slots }()
 
 	start := time.Now()
-	t := time.NewTimer(s.latency.of(req.GetClass()))
-	defer t.Stop()
-	select {
-	case <-t.C:
-	case <-ctx.Done():
-		return nil, status.FromContextError(ctx.Err()).Err()
+	if err := s.model.run(ctx, req.GetClass(), s.latency.of(req.GetClass())); err != nil {
+		return nil, status.FromContextError(err).Err()
 	}
 	return &workerpb.ExecuteResponse{
 		Status:    http.StatusOK,
