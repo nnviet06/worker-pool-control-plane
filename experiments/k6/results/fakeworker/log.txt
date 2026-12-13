@@ -1,0 +1,144 @@
+
+######## run 1-leastinflight 22:31:47
+ Container wpcp Started 
+-scorer=leastinflight -slowdown= -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1177 med=450.36ms p(95)=1.41s p(99)=1.65s max=1.69s
+    http_req_failed................: 0.00%  0 out of 1177
+state-1-leastinflight.jsonl: samples 235, p+p 0, d+d 101, p+d 116, both busy 201, pool full 17
+run 1-leastinflight: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## run 2-contention-slowdown 22:36:51
+ Container wpcp Started 
+-scorer=contention -slowdown=/config/slowdown.json -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1176 med=635.82ms p(95)=953.87ms p(99)=954.56ms max=955.45ms
+    http_req_failed................: 0.00%  0 out of 1176
+state-2-contention-slowdown.jsonl: samples 235, p+p 0, d+d 198, p+d 0, both busy 179, pool full 0
+run 2-contention-slowdown: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## run 3-contention-slowdown-perturbed 22:41:56
+ Container wpcp Started 
+-scorer=contention -slowdown=/config/slowdown-perturbed.json -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1176 med=655.46ms p(95)=1.48s p(99)=1.67s max=1.69s
+    http_req_failed................: 0.00%  0 out of 1176
+state-3-contention-slowdown-perturbed.jsonl: samples 235, p+p 0, d+d 73, p+d 162, both busy 214, pool full 33
+run 3-contention-slowdown-perturbed: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## run 4-leastinflight 22:47:01
+ Container wpcp Started 
+-scorer=leastinflight -slowdown= -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1177 med=450.95ms p(95)=1.41s p(99)=1.65s max=1.69s
+    http_req_failed................: 0.00%  0 out of 1177
+state-4-leastinflight.jsonl: samples 235, p+p 0, d+d 106, p+d 114, both busy 209, pool full 25
+run 4-leastinflight: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## run 5-contention-slowdown 22:52:05
+ Container wpcp Started 
+-scorer=contention -slowdown=/config/slowdown.json -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1176 med=638.34ms p(95)=953.97ms p(99)=954.69ms max=956.32ms
+    http_req_failed................: 0.00%  0 out of 1176
+state-5-contention-slowdown.jsonl: samples 234, p+p 0, d+d 196, p+d 0, both busy 180, pool full 0
+run 5-contention-slowdown: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## run 6-contention-slowdown-perturbed 22:57:09
+ Container wpcp Started 
+-scorer=contention -slowdown=/config/slowdown-perturbed.json -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1177 med=451.88ms p(95)=1.48s p(99)=1.67s max=1.69s
+    http_req_failed................: 0.00%  0 out of 1177
+state-6-contention-slowdown-perturbed.jsonl: samples 235, p+p 0, d+d 60, p+d 159, both busy 213, pool full 27
+run 6-contention-slowdown-perturbed: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## run 7-leastinflight 23:02:13
+ Container wpcp Started 
+-scorer=leastinflight -slowdown= -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1177 med=450.36ms p(95)=1.41s p(99)=1.65s max=1.69s
+    http_req_failed................: 0.00%  0 out of 1177
+state-7-leastinflight.jsonl: samples 234, p+p 0, d+d 100, p+d 123, both busy 206, pool full 24
+run 7-leastinflight: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## run 8-contention-slowdown 23:07:16
+ Container wpcp Started 
+-scorer=contention -slowdown=/config/slowdown.json -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1177 med=410.96ms p(95)=953.89ms p(99)=954.52ms max=956.22ms
+    http_req_failed................: 0.00%  0 out of 1177
+state-8-contention-slowdown.jsonl: samples 235, p+p 0, d+d 194, p+d 0, both busy 180, pool full 0
+run 8-contention-slowdown: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## run 9-contention-slowdown-perturbed 23:12:21
+ Container wpcp Started 
+-scorer=contention -slowdown=/config/slowdown-perturbed.json -max-queue-wait=4s 
+live=2 after 1s
+    http_req_duration..............: count=1176 med=629.95ms p(95)=1.48s p(99)=1.67s max=1.69s
+    http_req_failed................: 0.00%  0 out of 1176
+state-9-contention-slowdown-perturbed.jsonl: samples 234, p+p 0, d+d 75, p+d 158, both busy 210, pool full 37
+run 9-contention-slowdown-perturbed: swap-in 0 pages (max 0), 502s 0, ejections 0
+
+######## report 23:17:24
+deadlines decode=4s,prefill=2s, alone decode=800ms,prefill=400ms, 5m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+fw-main/run-1-leastinflight.csv: goodput 3.923/s of 3.923/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.5     1.7       95%      100%
+  prefill    589   589     0.4     0.4     0.4      100%      100%
+  failures: none
+
+fw-main/run-2-contention-slowdown.csv: goodput 3.920/s of 3.920/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.0     1.0      100%      100%
+  prefill    588   588     0.4     0.4     0.4      100%      100%
+  failures: none
+
+fw-main/run-3-contention-slowdown-perturbed.csv: goodput 3.920/s of 3.920/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.7     1.7       91%      100%
+  prefill    588   588     0.4     0.4     0.4      100%      100%
+  failures: none
+
+fw-main/run-4-leastinflight.csv: goodput 3.923/s of 3.923/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.7     1.7       94%      100%
+  prefill    589   589     0.4     0.4     0.4      100%      100%
+  failures: none
+
+fw-main/run-5-contention-slowdown.csv: goodput 3.920/s of 3.920/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.0     1.0      100%      100%
+  prefill    588   588     0.4     0.4     0.4      100%      100%
+  failures: none
+
+fw-main/run-6-contention-slowdown-perturbed.csv: goodput 3.923/s of 3.923/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.7     1.7       91%      100%
+  prefill    589   589     0.4     0.4     0.4      100%      100%
+  failures: none
+
+fw-main/run-7-leastinflight.csv: goodput 3.923/s of 3.923/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.7     1.7       93%      100%
+  prefill    589   589     0.4     0.4     0.4      100%      100%
+  failures: none
+
+fw-main/run-8-contention-slowdown.csv: goodput 3.923/s of 3.923/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.0     1.0      100%      100%
+  prefill    589   589     0.4     0.4     0.4      100%      100%
+  failures: none
+
+fw-main/run-9-contention-slowdown-perturbed.csv: goodput 3.920/s of 3.920/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     588   588     1.0     1.7     1.7       91%      100%
+  prefill    588   588     0.4     0.4     0.5      100%      100%
+  failures: none
+
+all 9 runs: goodput range 3.920–3.923/s
+  decode   p99 1.7 s over 5292 requests
+  prefill  p99 0.4 s over 5297 requests
