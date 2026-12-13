@@ -1,5 +1,6 @@
 # The proxy in front of two fakeworkers, for development and fault injection.
 # A worker stopped by /die or docker stop stays down: no restart policy.
+# SCORER, SLOWDOWN (a table under /config) and MAX_QUEUE_WAIT set the proxy for each run.
 name: wpcp
 
 x-fakeworker: &fakeworker
@@ -24,6 +25,11 @@ services:
       - -listen=0.0.0.0:8080
       - -admin=0.0.0.0:9090
       - -workers=a=fakeworker-a:50051,b=fakeworker-b:50051
+      - -scorer=${SCORER:-leastinflight}
+      - -slowdown=${SLOWDOWN:-}
+      - -max-queue-wait=${MAX_QUEUE_WAIT:-2s}
+    volumes:
+      - .:/config:ro # tables as /config/...
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9090:9090"
