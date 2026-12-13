@@ -1,6 +1,7 @@
 # The proxy in front of two fakeworkers, for development and fault injection.
 # A worker stopped by /die or docker stop stays down: no restart policy.
 # SCORER, SLOWDOWN (a table under /config) and MAX_QUEUE_WAIT set the proxy for each run.
+# FAKE_LATENCY sets the workers' service time per class, e.g. prefill=400ms,decode=800ms.
 name: wpcp
 
 x-fakeworker: &fakeworker
@@ -9,7 +10,8 @@ x-fakeworker: &fakeworker
     dockerfile: deploy/compose/Dockerfile
     target: fakeworker
   image: wpcp-fakeworker
-  command: ["-grpc", "0.0.0.0:50051", "-admin", "0.0.0.0:8081", "-slowdown", "/slowdown.json"]
+  command: ["-grpc", "0.0.0.0:50051", "-admin", "0.0.0.0:8081", "-slowdown", "/slowdown.json",
+            "-latency", "${FAKE_LATENCY:-default=200ms}"]
   volumes:
     - ./slowdown.json:/slowdown.json:ro
 
