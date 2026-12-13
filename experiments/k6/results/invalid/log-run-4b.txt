@@ -1,0 +1,30 @@
+
+######## run 1-contention 18:24:03
+ Container wpcp-ollama-wpcp-1 Started 
+-scorer=contention -slowdown=/config/slowdown-ollama.json -max-queue-wait=39s 
+live=2 after 1s
+== before 18:24:05
+pswpin 8918 pswpout 88075 MemAvailable:    1074652 kB SwapFree:         702316 kB 
+    failed.........................: 1      0.000829/s
+    http_req_duration..............: count=337 med=9.02s p(95)=10.34s p(99)=13.02s max=38.9s 
+    http_req_failed................: 0.29%  1 out of 337
+== after 18:44:12
+pswpin 25081 pswpout 88075 MemAvailable:     878964 kB SwapFree:         709960 kB 
+state samples 909: a worker running prefill+decode in 26, pool full in 23
+run 1-contention: swap-in 16163 pages (max 5000), 502s 0, ejections 0
+STOP: run 1-contention invalid
+
+######## report 18:44:13
+deadlines decode=39s,prefill=21s, alone decode=7.71s,prefill=4.017s, 20m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+step4-rerun/run-1-contention.csv: goodput 0.280/s of 0.281/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     168   167     9.9    11.0    19.8       98%       99%
+  prefill    169   169     5.4     5.7     7.7       99%      100%
+  failures: decode status_504 1
+
+all 1 runs: goodput range 0.280–0.280/s
+  decode   p99 19.8 s over 168 requests
+  prefill  p99 7.7 s over 169 requests

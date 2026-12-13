@@ -1,0 +1,67 @@
+
+######## run 1-contention 19:49:08
+ Container wpcp-ollama-wpcp-1 Started 
+-scorer=contention -slowdown=/config/slowdown-ollama.json -max-queue-wait=39s 
+live=2 after 1s
+== before 19:49:11
+pswpin 25858 pswpout 88075 MemAvailable:     750700 kB SwapFree:         710376 kB 
+    http_req_duration..............: count=337 med=6.08s p(95)=10.08s p(99)=10.6s  max=12.86s
+    http_req_failed................: 0.00%  0 out of 337
+== after 20:09:18
+pswpin 26651 pswpout 88075 MemAvailable:     752828 kB SwapFree:         710428 kB 
+state samples 911: a worker running prefill+decode in 0, pool full in 0
+run 1-contention: swap-in 793 pages (max 5000), 502s 0, ejections 0
+
+######## run 2-leastinflight 20:09:18
+ Container wpcp-ollama-wpcp-1 Started 
+-scorer=leastinflight -slowdown= -max-queue-wait=39s 
+live=2 after 1s
+== before 20:09:20
+pswpin 26652 pswpout 88075 MemAvailable:     753336 kB SwapFree:         710432 kB 
+    failed.........................: 11     0.009097/s
+    http_req_duration..............: count=337 med=5.82s p(95)=18.03s p(99)=38.9s max=38.9s 
+    http_req_failed................: 3.26%  11 out of 337
+== after 20:29:30
+pswpin 26993 pswpout 88075 MemAvailable:     756128 kB SwapFree:         710624 kB 
+state samples 908: a worker running prefill+decode in 371, pool full in 139
+run 2-leastinflight: swap-in 341 pages (max 5000), 502s 0, ejections 0
+
+######## run 3-contention 20:29:31
+ Container wpcp-ollama-wpcp-1 Started 
+-scorer=contention -slowdown=/config/slowdown-ollama.json -max-queue-wait=39s 
+live=2 after 1s
+== before 20:29:33
+pswpin 26994 pswpout 88075 MemAvailable:     763852 kB SwapFree:         710628 kB 
+    http_req_duration..............: count=336 med=7.06s p(95)=9.99s p(99)=10.23s max=10.53s
+    http_req_failed................: 0.00%  0 out of 336
+== after 20:49:39
+pswpin 27236 pswpout 88075 MemAvailable:     744800 kB SwapFree:         710652 kB 
+state samples 909: a worker running prefill+decode in 0, pool full in 0
+run 3-contention: swap-in 242 pages (max 5000), 502s 0, ejections 0
+
+######## report 20:49:40
+deadlines decode=39s,prefill=21s, alone decode=7.71s,prefill=4.017s, 20m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+step4-rerun2/run-1-contention.csv: goodput 0.281/s of 0.281/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     168   168     9.9    10.2    11.1      100%      100%
+  prefill    169   169     5.3     5.5     5.6      100%      100%
+  failures: none
+
+step4-rerun2/run-2-leastinflight.csv: goodput 0.272/s of 0.281/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     168   157    12.1  >=38.9  >=38.9       82%       93%
+  prefill    169   169     5.4     5.6     5.7      100%      100%
+  failures: decode status_504 11
+
+step4-rerun2/run-3-contention.csv: goodput 0.280/s of 0.280/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     168   168     9.9    10.0    10.5      100%      100%
+  prefill    168   168     5.4     5.4     5.5      100%      100%
+  failures: none
+
+all 3 runs: goodput range 0.272–0.281/s
+  decode   p99 >=38.9 s over 504 requests
+  prefill  p99 5.6 s over 506 requests
