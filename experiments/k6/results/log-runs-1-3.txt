@@ -1,0 +1,48 @@
+
+######## run 1-leastinflight 12:49:12
+ Container wpcp-ollama-wpcp-1 Started 
+-scorer=leastinflight -slowdown= -max-queue-wait=39s 
+live=2 after 1s
+== before 12:49:14
+pswpin 3849 pswpout 77082 MemAvailable:     825328 kB SwapFree:         742400 kB 
+    failed.........................: 11     0.00912/s
+    http_req_duration..............: count=337 med=6.34s p(95)=19.32s p(99)=38.9s  max=38.9s 
+    http_req_failed................: 3.26%  11 out of 337
+== after 13:09:21
+pswpin 4934 pswpout 78485 MemAvailable:     826500 kB SwapFree:         736368 kB 
+state samples 908: a worker running prefill+decode in 370, pool full in 158
+run 1-leastinflight: swap-in 1085 pages (max 5000), 502s 0, ejections 0
+
+######## run 2-contention 13:09:22
+ Container wpcp-ollama-wpcp-1 Started 
+-scorer=contention -slowdown=/config/slowdown-ollama.json -max-queue-wait=39s 
+live=2 after 1s
+== before 13:09:24
+pswpin 4936 pswpout 78485 MemAvailable:     839000 kB SwapFree:         736376 kB 
+    http_req_duration..............: count=337 med=5.53s p(95)=10.12s p(99)=10.47s max=10.93s
+    http_req_failed................: 0.00%  0 out of 337
+== after 13:29:31
+pswpin 5655 pswpout 78528 MemAvailable:     827400 kB SwapFree:         736200 kB 
+state samples 913: a worker running prefill+decode in 0, pool full in 0
+run 2-contention: swap-in 719 pages (max 5000), 502s 0, ejections 0
+
+######## run 3-leastinflight 13:29:32
+ Container wpcp-ollama-wpcp-1 Started 
+-scorer=leastinflight -slowdown= -max-queue-wait=39s 
+live=2 after 1s
+== before 13:29:34
+pswpin 5657 pswpout 78528 MemAvailable:     827584 kB SwapFree:         736200 kB 
+    failed.........................: 10     0.008281/s
+    http_req_duration..............: count=337 med=6.35s p(95)=17.84s p(99)=38.9s  max=38.91s
+    http_req_failed................: 2.96%  10 out of 337
+== after 13:49:42
+pswpin 6341 pswpout 78629 MemAvailable:     836972 kB SwapFree:         728856 kB 
+state samples 909: a worker running prefill+decode in 346, pool full in 137
+run 3-leastinflight: swap-in 684 pages (max 5000), 502s 0, ejections 0
+
+######## run 4-contention 13:49:43
+ Container wpcp-ollama-wpcp-1 Started 
+-scorer=contention -slowdown=/config/slowdown-ollama.json -max-queue-wait=39s 
+live=2 after 1s
+== before 13:49:45
+pswpin 6341 pswpout 78629 MemAvailable:     833084 kB SwapFree:         728860 kB 

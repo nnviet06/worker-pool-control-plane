@@ -20,16 +20,17 @@ type Pair struct{ Running, Measured string }
 
 // Result holds the per-round ratios of a run and the table when every case passed.
 type Result struct {
-	Classes []string
-	Rounds  []int
-	Ratio   map[Pair][]float64            // per round: measured median next to Running over alone
-	Busy    map[Pair][]float64            // per round: share of time the background slot was busy
-	Phases  map[string]map[Pair][]float64 // per worker-reported phase, diagnosis only
-	Alone   map[string][]float64          // per round: alone median wall time in ms
-	Invalid int
-	Reuse   int
-	Fail    []string // why no table was written; empty when it was
-	Table   *slowdown.Table
+	Classes  []string
+	Rounds   []int
+	Ratio    map[Pair][]float64            // per round: measured median next to Running over alone
+	Busy     map[Pair][]float64            // per round: share of time the background slot was busy
+	Phases   map[string]map[Pair][]float64 // per worker-reported phase, diagnosis only
+	Alone    map[string][]float64          // per round: alone median wall time in ms
+	Invalid  int
+	Timeouts int // entered in medians as the timeout itself, as in experiment 0
+	Reuse    int
+	Fail     []string // why no table was written; empty when it was
+	Table    *slowdown.Table
 }
 
 // Analyze turns measured cases into per-round ratios and, if nothing failed, a slowdown table.
@@ -50,6 +51,7 @@ func Analyze(cfg Config, cases []Case) Result {
 		byRound[c.Round][Pair{c.Background, c.Measured}] = c
 	}
 	slices.Sort(res.Rounds)
+	capMs := ms(cfg.Timeout)
 	for _, round := range res.Rounds {
 		got := byRound[round]
 		for _, a := range cfg.Classes {
@@ -59,7 +61,7 @@ func Analyze(cfg Config, cases []Case) Result {
 				continue
 			}
 			res.check(alone)
-			base := median(walls(alone))
+			base := median(walls(alone, capMs))
 			res.Alone[a] = append(res.Alone[a], base)
 			basePrompt := median(prompts(alone))
 			res.countReuse(alone, basePrompt)
@@ -72,7 +74,7 @@ func Analyze(cfg Config, cases []Case) Result {
 				}
 				res.check(c)
 				res.countReuse(c, basePrompt)
-				res.Ratio[p] = append(res.Ratio[p], median(walls(c))/base)
+				res.Ratio[p] = append(res.Ratio[p], median(walls(c, capMs))/base)
 				res.Busy[p] = append(res.Busy[p], c.Busy)
 				for phase, v := range phaseRatios(alone, c) {
 					if res.Phases[phase] == nil {
@@ -89,22 +91,32 @@ func Analyze(cfg Config, cases []Case) Result {
 	return res
 }
 
-// check fails a case with a timeout (a lower bound only) or too few valid requests.
+// check fails a case with too few usable requests, timeouts at the median position (a lower
+// bound only), or any timeout alone.
 func (res *Result) check(c Case) {
-	valid := 0
+	valid, timeouts := 0, 0
 	for _, q := range c.Requests {
 		switch {
 		case q.Status == StatusTimeout:
-			res.Fail = append(res.Fail, fmt.Sprintf("round %d: %s timed out, so the value is only a lower bound", c.Round, label(c)))
-			return
+			timeouts++
 		case q.Status == StatusOK && q.Invalid == "":
 			valid++
 		default:
 			res.Invalid++
 		}
 	}
-	if float64(valid) < minValid*float64(len(c.Requests)) {
-		res.Fail = append(res.Fail, fmt.Sprintf("round %d: %s has %d of %d valid requests", c.Round, label(c), valid, len(c.Requests)))
+	res.Timeouts += timeouts
+	if c.Background == "" && timeouts > 0 {
+		res.Fail = append(res.Fail, fmt.Sprintf("round %d: %s timed out, which a request alone never should", c.Round, label(c)))
+		return
+	}
+	used := valid + timeouts
+	if float64(used) < minValid*float64(len(c.Requests)) {
+		res.Fail = append(res.Fail, fmt.Sprintf("round %d: %s has %d of %d usable requests", c.Round, label(c), used, len(c.Requests)))
+		return
+	}
+	if timeouts > 0 && timeouts >= (used+1)/2 {
+		res.Fail = append(res.Fail, fmt.Sprintf("round %d: %s has %d timeouts in %d, so the median is only a lower bound", c.Round, label(c), timeouts, used))
 	}
 }
 
@@ -191,10 +203,16 @@ func valid(c Case) []Record {
 	return out
 }
 
-func walls(c Case) []float64 {
+// walls returns the wall times of valid requests, with each timeout entered as capMs.
+func walls(c Case, capMs float64) []float64 {
 	var out []float64
-	for _, q := range valid(c) {
-		out = append(out, q.WallMs)
+	for _, q := range c.Requests {
+		switch {
+		case q.Status == StatusTimeout:
+			out = append(out, capMs)
+		case q.Status == StatusOK && q.Invalid == "":
+			out = append(out, q.WallMs)
+		}
 	}
 	return out
 }

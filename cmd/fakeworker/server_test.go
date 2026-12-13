@@ -29,12 +29,30 @@ func TestExecuteWaitsClassLatency(t *testing.T) {
 	}
 }
 
-func TestExecuteRejectsOverCap(t *testing.T) {
+func TestExecuteOverCapWaitsForASlot(t *testing.T) {
 	s := newServer(latencyFlag{defaultClass: time.Millisecond}, 1, nil)
 	s.slots <- struct{}{}
-	_, err := s.Execute(context.Background(), &workerpb.ExecuteRequest{})
-	if status.Code(err) != codes.ResourceExhausted {
-		t.Fatalf("err = %v, want ResourceExhausted", err)
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		<-s.slots
+	}()
+	start := time.Now()
+	if _, err := s.Execute(context.Background(), &workerpb.ExecuteRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took < 20*time.Millisecond {
+		t.Fatalf("returned after %v, want a wait for the slot", took)
+	}
+}
+
+func TestExecuteOverCapStopsWaitingAtDeadline(t *testing.T) {
+	s := newServer(latencyFlag{defaultClass: time.Millisecond}, 1, nil)
+	s.slots <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	_, err := s.Execute(ctx, &workerpb.ExecuteRequest{})
+	if status.Code(err) != codes.DeadlineExceeded {
+		t.Fatalf("err = %v, want DeadlineExceeded", err)
 	}
 }
 

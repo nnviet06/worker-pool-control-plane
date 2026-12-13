@@ -1,0 +1,17 @@
+{
+  "classes": [
+    "prefill",
+    "decode"
+  ],
+  "slowdown": [
+    [
+      1.21,
+      1.51
+    ],
+    [
+      0.56,
+      1.63
+    ]
+  ],
+  "source": "fakeworker"
+}
