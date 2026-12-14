@@ -1,5 +1,5 @@
-# Counts /debug/state samples by what runs side by side on one worker: p+p, d+d, p+d,
-# both workers busy, and the pool full. Usage: python pairs.py state.jsonl ...
+# Counts /debug/state samples by what shares a worker: p+p, d+d, p+d, both workers busy, pool full.
+# Usage: python pairs.py state.jsonl ...
 import json
 import sys
 

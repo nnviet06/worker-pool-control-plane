@@ -21,8 +21,8 @@ type Client struct {
 }
 
 // Dial returns a client for the worker at addr, connecting lazily on the first call.
-// Plaintext on purpose: workers sit on a private network next to the proxy.
 func Dial(addr string) (*Client, error) {
+	// Plaintext: workers sit on a private network next to the proxy.
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return nil, err
@@ -43,13 +43,12 @@ func (c *Client) Probe(ctx context.Context) error {
 }
 
 // Execute sends one attempt, cut off at the earlier of attemptTimeout and deadline.
-// The worker receives the absolute deadline of the whole request, not of the attempt.
 func (c *Client) Execute(ctx context.Context, class string, deadline time.Time, attemptTimeout time.Duration, payload []byte) (*workerpb.ExecuteResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, min(attemptTimeout, time.Until(deadline)))
 	defer cancel()
 	return c.worker.Execute(ctx, &workerpb.ExecuteRequest{
 		Class:      class,
-		DeadlineMs: deadline.UnixMilli(),
+		DeadlineMs: deadline.UnixMilli(), // the whole request's, not the attempt's
 		Payload:    payload,
 	})
 }

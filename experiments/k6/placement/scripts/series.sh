@@ -1,14 +1,11 @@
 #!/bin/sh
-# Experiment 3 series: one run per config in the given order, RATE requests per second for DURATION each.
-# Each run restarts the proxy, needs 2 live workers, samples /debug/state, and stops the series if invalid.
+# Experiment 3 series: one run per config in order, RATE a second for DURATION, each on a new proxy.
+# A config is a scorer name or contention:FILE, a table under deploy/compose (default $TABLE).
+# Defaults are the Ollama main run; a 502, an ejection or swap-in over SWAPIN_MAX stops the series.
 #
 #   series.sh OUTDIR DURATION "leastinflight contention ..."
-#
-# A config is a scorer name, or contention:FILE for a table under deploy/compose (default $TABLE).
-# Settings come from the environment; the defaults are the Ollama main run. For fakeworker:
 #   COMPOSE=deploy/compose/compose.yaml RATE=... DEADLINE_PREFILL=2s DEADLINE_DECODE=4s \
-#   MAX_QUEUE_WAIT=4s ALONE=prefill=400ms,decode=800ms SWAPIN_MAX=0 series.sh ...
-# A run is invalid with a 502, an ejection, or more VM swap-in pages than SWAPIN_MAX (0: not checked).
+#     MAX_QUEUE_WAIT=4s ALONE=prefill=400ms,decode=800ms SWAPIN_MAX=0 series.sh ...
 set -u
 export MSYS_NO_PATHCONV=1 # Git Bash: keep /config/... paths as they are for docker
 

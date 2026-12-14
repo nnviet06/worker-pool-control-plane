@@ -1,5 +1,4 @@
-# The proxy in front of two fakeworkers, for development and fault injection.
-# A worker stopped by /die or docker stop stays down: no restart policy.
+# The proxy in front of two fakeworkers, for development and fault injection; no restart policy.
 # SCORER, SLOWDOWN (a table under /config) and MAX_QUEUE_WAIT set the proxy for each run.
 # FAKE_LATENCY sets the workers' service time per class, e.g. prefill=400ms,decode=800ms.
 name: wpcp

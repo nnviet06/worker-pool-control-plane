@@ -83,8 +83,7 @@ func perturb(t *slowdown.Table, rng *rand.Rand) (*slowdown.Table, error) {
 	return slowdown.Parse(bytes.NewReader(raw)) // checks the table and builds its class index
 }
 
-// flips lists the incoming classes whose preferred running neighbour differs between the tables.
-// With cap 2 the scorer only chooses between workers running one request each, by pair total.
+// flips lists the classes whose best neighbour by pair total (cap 2) differs between the tables.
 func flips(exact, noisy *slowdown.Table) []string {
 	var out []string
 	for _, c := range exact.Classes {

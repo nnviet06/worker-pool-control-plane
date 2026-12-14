@@ -66,10 +66,10 @@ func (q *Queue[T]) Push(v T, enqueued, deadline time.Time) bool {
 }
 
 // PushFront adds v at the head and ignores Capacity; only already admitted requests use it.
-// They are bounded by the admission limit, and rejecting them would drop work the proxy accepted.
 func (q *Queue[T]) PushFront(v T, enqueued, deadline time.Time) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	// The admission limit bounds them; rejecting them would drop work the proxy accepted.
 	q.entries = append([]entry[T]{{v, enqueued, deadline}}, q.entries...)
 }
 

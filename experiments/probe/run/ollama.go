@@ -41,9 +41,9 @@ type genResponse struct {
 }
 
 // prompt returns a prompt of the class and its num_predict.
-// The random prefix comes first so Ollama cannot reuse a stored prompt prefix (design §5).
 func prompt(class string) (string, int) {
 	var b strings.Builder
+	// The random prefix comes first, so Ollama cannot reuse a stored prompt prefix (design §5).
 	fmt.Fprintf(&b, "[%016x] ", rand.Uint64())
 	if class == probelog.Decode {
 		b.WriteString(decodePrompt)
@@ -142,7 +142,6 @@ func ping(ctx context.Context, client *http.Client, url, model string) (time.Dur
 }
 
 // check returns why a finished request does not have the shape of its class, or "" if it does.
-// A decode that stops before decodeTokens (end of sequence) would shorten its latency.
 func check(class string, g genResponse) string {
 	if class == probelog.Prefill {
 		if g.PromptEvalCount < 800 || g.PromptEvalCount > 1100 {
@@ -153,7 +152,7 @@ func check(class string, g genResponse) string {
 	if g.PromptEvalCount < 10 || g.PromptEvalCount > 40 {
 		return fmt.Sprintf("prompt tokens %d", g.PromptEvalCount)
 	}
-	if g.EvalCount != decodeTokens {
+	if g.EvalCount != decodeTokens { // a decode ended early would shorten its latency
 		return fmt.Sprintf("eval tokens %d", g.EvalCount)
 	}
 	return ""

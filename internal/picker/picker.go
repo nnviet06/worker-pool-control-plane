@@ -54,14 +54,12 @@ func New(p *pool.Pool, s Scorer) *Picker {
 	return &Picker{pool: p, scorer: s}
 }
 
-// Pick reserves a slot for class c on a worker; the caller frees it with Release on that worker.
-// If a reservation loses a race, Pick scores one new pair, then returns ErrNoSlot.
+// Pick reserves a slot for class c, freed by Release on that worker; ErrNoSlot after 2 lost races.
 func (p *Picker) Pick(c pool.Class) (*pool.Worker, error) {
 	return p.PickAvoiding(c, nil)
 }
 
 // PickAvoiding is Pick that never chooses avoid; ErrNoSlot if only avoid has a free slot.
-// A failover needs it: a worker that fails fast has nothing in flight and would score best.
 func (p *Picker) PickAvoiding(c pool.Class, avoid *pool.Worker) (*pool.Worker, error) {
 	for range 2 {
 		w, err := p.choose(c, avoid)
@@ -87,6 +85,7 @@ func (p *Picker) choose(c pool.Class, avoid *pool.Worker) (*pool.Worker, error) 
 	for _, w := range p.pool.Workers() {
 		s := w.Snapshot()
 		live = live || s.Live
+		// A worker that fails fast has nothing in flight and would score best for a failover.
 		if s.Free() && w != avoid {
 			cands = append(cands, candidate{w, s})
 		}

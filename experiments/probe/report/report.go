@@ -58,8 +58,7 @@ func (g *group) measurable(minValid float64) bool {
 	return g != nil && g.attempted > 0 && float64(len(g.lat)) >= minValid*float64(g.attempted)
 }
 
-// groupMeasured sorts measured requests into groups; warm-up and background lines are skipped.
-// A timeout counts as a lower bound of timeoutMs in a bounded case, and against the case elsewhere.
+// groupMeasured groups measured requests; a timeout is a lower bound if bounded, else unusable.
 func groupMeasured(reqs []probelog.Request, timeoutMs float64) map[key]*group {
 	groups := map[key]*group{}
 	for _, q := range reqs {
@@ -134,8 +133,7 @@ func rounds(groups map[key]*group) []int {
 	return rs
 }
 
-// slowdowns returns, per round, the median latency of class in cas over its median in base.
-// Base cases run alone and are never bounded, so a ratio is a lower bound exactly when cas is.
+// slowdowns returns per round class's median in cas over base; a lower bound if cas is bounded.
 func slowdowns(groups map[key]*group, rs []int, cas, base, class string, minValid float64) ([]val, error) {
 	out := make([]val, 0, len(rs))
 	for _, r := range rs {
@@ -171,8 +169,7 @@ func values(xs []val) []float64 {
 	return out
 }
 
-// apart returns pass when the ranges of a and b over rounds are apart and fail when they overlap.
-// It returns inconclusive when a lower bound leaves it open; a bounded range can only lie above.
+// apart returns pass if the ranges of a and b are apart, fail if they overlap, else inconclusive.
 func apart(a, b []val) outcome {
 	la, lb := anyLower(a), anyLower(b)
 	switch {
@@ -181,6 +178,7 @@ func apart(a, b []val) outcome {
 			return pass
 		}
 		return fail
+	// A bounded range can only lie above the other.
 	case la && !lb && minOf(a) > maxOf(b), lb && !la && minOf(b) > maxOf(a):
 		return pass
 	}
@@ -194,7 +192,6 @@ type verdictClass0a struct {
 }
 
 // verdict0a applies the 0a criterion of design §8 to each class; 0a passes when both classes pass.
-// A lower bound that misses is inconclusive: each condition gets easier as same-set slowdown grows.
 func verdict0a(groups map[key]*group, rs []int, th thresholds) ([]verdictClass0a, outcome, error) {
 	var out []verdictClass0a
 	results := map[outcome]bool{}
@@ -212,7 +209,7 @@ func verdict0a(groups map[key]*group, rs []int, th thresholds) ([]verdictClass0a
 		switch {
 		case minSame >= th.sameFloor && minSame > maxCross && minSame-1 >= th.ratio*(maxCross-1):
 			r = pass
-		case anyLower(same):
+		case anyLower(same): // each condition gets easier as same-set slowdown grows
 			r = inconclusive
 		}
 		out = append(out, verdictClass0a{class: class, cross: cross, same: same, result: r})
@@ -237,8 +234,7 @@ type verdictResult0b struct {
 // add sums two values; the sum is a lower bound when either part is.
 func add(a, b val) val { return val{a.v + b.v, a.lower || b.lower} }
 
-// verdict0b computes the four entries and three pair totals per round and the 0b verdict.
-// 0b passes when p+d is apart from p+p or d+d, fails when it overlaps both, else is inconclusive.
+// verdict0b computes the four entries, three pair totals per round and the 0b verdict (design §8).
 func verdict0b(groups map[key]*group, rs []int, minValid float64) (verdictResult0b, error) {
 	var v verdictResult0b
 	var err error
@@ -272,8 +268,7 @@ func verdict0b(groups map[key]*group, rs []int, minValid float64) (verdictResult
 	return v, nil
 }
 
-// reuseFlags counts measured prefills with prompt time under frac of the round's base median.
-// Such a fast prompt is a sign the prompt prefix was reused.
+// reuseFlags counts measured prefills under frac of the round's base median: likely prompt reuse.
 func reuseFlags(reqs []probelog.Request, base string, frac float64) int {
 	baseline := map[int][]float64{}
 	for _, q := range reqs {

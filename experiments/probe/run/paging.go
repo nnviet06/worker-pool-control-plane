@@ -84,8 +84,7 @@ func (h *hostSampler) start(ctx context.Context) error {
 	return nil
 }
 
-// stop ends the sampling process and waits for it to exit.
-// Without the wait, the process outlives the runner and keeps querying WMI every second.
+// stop ends the sampling process and waits for it, so it does not query WMI after the runner exits.
 func (h *hostSampler) stop() {
 	if h.cancel == nil {
 		return

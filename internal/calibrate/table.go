@@ -91,8 +91,7 @@ func Analyze(cfg Config, cases []Case) Result {
 	return res
 }
 
-// check fails a case with too few usable requests, timeouts at the median position (a lower
-// bound only), or any timeout alone.
+// check fails a case with too few usable requests, a timeout at the median, or any timeout alone.
 func (res *Result) check(c Case) {
 	valid, timeouts := 0, 0
 	for _, q := range c.Requests {
