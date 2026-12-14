@@ -524,6 +524,17 @@ happen. The fraction exists so that a dying pool does not double its own
 load. When the budget is spent, further failovers are rejected with
 `failover_budget`.
 
+The floor is at least `eject_after + cap − 1`, checked at startup: one
+stopped worker fails up to `eject_after − 1` requests before it is ejected and
+up to `cap` more as it is ejected, and all of them may wait for their second
+attempt at once. On the two-worker pool of the experiments this equals every
+slot in the pool, so the budget limits failover only on a larger pool. The
+bound assumes `attempt_timeout` is longer than the time the health check
+takes to eject a worker that stops answering, at most
+`eject_after × interval + probe timeout` (1.7 s with the defaults): a request
+that times out there is not a failure, so with a shorter `attempt_timeout`
+more requests reach that worker and fail over before it is ejected.
+
 A moved request re-enters the queue at the head with its remaining deadline
 and is placed like any other request, including the per-worker cap. It is
 not sent to a worker that has no free slot, nor to the worker it failed on.

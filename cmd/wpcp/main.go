@@ -64,7 +64,7 @@ func main() {
 	flag.IntVar(&cfg.health.EjectAfter, "eject-after", 3, "consecutive failures that eject a worker")
 	flag.DurationVar(&cfg.health.EjectFor, "eject-for", 5*time.Second, "first ejection period, doubled on each further ejection")
 	flag.DurationVar(&cfg.health.EjectMax, "eject-max", time.Minute, "longest ejection period")
-	flag.IntVar(&cfg.budgetFloor, "failover-budget-floor", 2, "second attempts always allowed at once")
+	flag.IntVar(&cfg.budgetFloor, "failover-budget-floor", 4, "second attempts always allowed at once, at least -eject-after + -cap - 1")
 	flag.Float64Var(&cfg.budgetFraction, "failover-budget-fraction", 0.1, "second attempts allowed as a fraction of requests in flight")
 	flag.StringVar(&cfg.scorerName, "scorer", "leastinflight", "placement scorer: leastinflight or contention")
 	flag.StringVar(&cfg.slowdownPath, "slowdown", "", "slowdown table file for the contention scorer")
@@ -78,6 +78,10 @@ func main() {
 	}
 	if err := cfg.health.Validate(); err != nil {
 		log.Fatal("wpcp: ", err)
+	}
+	// One stopped worker sends up to EjectAfter-1 failed requests, then cap more as it is ejected.
+	if least := cfg.health.EjectAfter + cfg.cap - 1; cfg.budgetFloor < least {
+		log.Fatalf("wpcp: -failover-budget-floor must be at least -eject-after + -cap - 1 = %d", least)
 	}
 	var err error
 	if cfg.scorer, err = newScorer(cfg.scorerName, cfg.slowdownPath, cfg.cap); err != nil {

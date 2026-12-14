@@ -14,6 +14,7 @@ import (
 
 	workerpb "github.com/nnviet06/worker-pool-control-plane/api/proto"
 	"github.com/nnviet06/worker-pool-control-plane/internal/admission"
+	"github.com/nnviet06/worker-pool-control-plane/internal/health"
 	"github.com/nnviet06/worker-pool-control-plane/internal/limiter"
 	"github.com/nnviet06/worker-pool-control-plane/internal/picker"
 	"github.com/nnviet06/worker-pool-control-plane/internal/pool"
@@ -265,4 +266,104 @@ func TestEjectionCancelsAttemptAndFailsOver(t *testing.T) {
 	if rec := <-done; rec.Code != http.StatusOK || exec.calls != 2 {
 		t.Fatalf("got %d after %d calls, want 200 after 2", rec.Code, exec.calls)
 	}
+}
+
+// TestBudgetFloorCoversOneWorkerDeath stops worker a with both slots busy, then lets two new
+// requests land on it before it is ejected: EjectAfter + cap - 1 failovers wait at once.
+func TestBudgetFloorCoversOneWorkerDeath(t *testing.T) {
+	const ejectAfter, cap = 3, 2
+	for _, tc := range []struct{ floor, rejected int }{{2, 2}, {3, 1}, {ejectAfter + cap - 1, 0}} {
+		a, b := pool.NewWorker("a", cap), pool.NewWorker("b", cap)
+		p := pool.New(a, b)
+		ctrl := admission.New(p, picker.New(p, picker.LeastInFlight{}), limiter.NewStatic(2*cap),
+			queue.Config{Capacity: 8}, time.Now)
+		checker := health.NewChecker(health.Config{EjectAfter: ejectAfter, EjectFor: time.Minute, EjectMax: time.Minute}, time.Now)
+		checker.Add(a, nil)
+		checker.Add(b, nil)
+
+		// a fails its first cap calls on stopA1, the rest on stopA2; b holds every call until freeB.
+		stopA1, stopA2, freeB := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		execA := &fakeExec{fn: func(ctx context.Context, call int) (*workerpb.ExecuteResponse, error) {
+			gate := stopA1
+			if call > cap {
+				gate = stopA2
+			}
+			select {
+			case <-gate:
+			case <-ctx.Done():
+			}
+			return nil, status.Error(codes.Unavailable, "")
+		}}
+		execB := &fakeExec{fn: func(ctx context.Context, _ int) (*workerpb.ExecuteResponse, error) {
+			select {
+			case <-freeB:
+				return ok, nil
+			case <-ctx.Done():
+				return nil, status.FromContextError(ctx.Err()).Err()
+			}
+		}}
+		h := New(cfg, ctrl, map[string]Executor{"a": execA, "b": execB}, checker,
+			health.NewBudget(tc.floor, 0.1, ctrl.InFlight))
+
+		var results []chan *httptest.ResponseRecorder
+		send := func() {
+			ch := make(chan *httptest.ResponseRecorder, 1)
+			go func() { ch <- serve(h, "", safe) }()
+			results = append(results, ch)
+		}
+		finished := func() (n int) {
+			for _, ch := range results {
+				n += len(ch)
+			}
+			return n
+		}
+
+		for range 2 * cap {
+			send()
+			want := len(results)
+			waitFor(t, func() bool { return ctrl.InFlight() == want })
+		}
+		if a.Snapshot().InFlight != cap {
+			t.Fatalf("a holds %d requests, want %d", a.Snapshot().InFlight, cap)
+		}
+		close(stopA1) // both fail over and wait at the head: b is full
+		waitFor(t, func() bool { return ctrl.Stats().Queued == cap })
+
+		for range cap { // a looks idle and is not yet ejected
+			send()
+		}
+		waitFor(t, func() bool { execA.mu.Lock(); defer execA.mu.Unlock(); return execA.calls == 2*cap })
+		close(stopA2) // the first of these ejects a
+		// Every failover is now waiting or rejected; free b only then, so no budget is given back early.
+		waitFor(t, func() bool { return ctrl.Stats().Queued+finished() == 2*cap })
+		if a.Snapshot().Live {
+			t.Fatal("a still live")
+		}
+		close(freeB)
+
+		rejected := 0
+		for _, ch := range results {
+			rec := <-ch
+			switch {
+			case rec.Code == http.StatusOK:
+			case rec.Code == http.StatusServiceUnavailable && rec.Header().Get(headerReason) == string(queue.ReasonFailoverBudget):
+				rejected++
+			default:
+				t.Fatalf("floor %d: got %d reason %q", tc.floor, rec.Code, rec.Header().Get(headerReason))
+			}
+		}
+		if rejected != tc.rejected {
+			t.Errorf("floor %d: %d rejected as failover_budget, want %d", tc.floor, rejected, tc.rejected)
+		}
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatal("condition not met within 2s")
 }
