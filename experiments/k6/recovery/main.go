@@ -1,5 +1,5 @@
 // Command recovery turns one k6 run of experiment 1 into goodput per second and a recovery time.
-// The table goes to stdout as CSV, the summary to stderr.
+// It also sorts the requests around the fault; the table goes to stdout as CSV, the rest to stderr.
 //
 //	k6 run --out csv=run.csv experiments/k6/worker-death.js
 //	go run ./experiments/k6/recovery -in run.csv > series.csv
@@ -53,5 +53,6 @@ func runMain(in string, deadline time.Duration, faultScenario, faultAt string) e
 		return err
 	}
 	writeSummary(os.Stderr, sum)
+	writeAround(os.Stderr, aroundFault(r), r.fault)
 	return nil
 }
