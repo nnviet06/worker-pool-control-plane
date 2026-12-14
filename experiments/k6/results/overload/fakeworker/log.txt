@@ -1,0 +1,124 @@
+commit 30be3491787e82ae17a44bf983da19cd9efc409c (0 changed files)
+######## build 21:51:12
+ Image wpcp Building 
+ Image wpcp-fakeworker Building 
+ Image wpcp-fakeworker Building 
+ Image wpcp-fakeworker Built 
+ Image wpcp Built 
+ Image wpcp-fakeworker Built 
+
+######## run x 21:51:19
+live workers 2, proxy QUEUE=16 MAX_QUEUE_WAIT=2s
+    http_req_duration..............: count=796 med=605.91ms p(95)=607.9ms  p(99)=610.29ms max=617.46ms
+    http_req_failed................: 0.00%  0 out of 796
+run-x.csv: goodput 6.633/s of 6.633/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill    796   796     0.6     0.6     0.6      100%      100%
+  failures: none
+run x: ejections 0, dropped iterations 0, swap-in 0 pages
+
+X 6.633/s, p99 of 200 in X 610 ms, rate 19.899/s, max queue wait 1300ms
+
+######## run 1-admission 21:53:24
+live workers 2, proxy QUEUE=16 MAX_QUEUE_WAIT=1300ms
+    http_req_duration..............: count=5970 med=1.31s p(95)=1.88s p(99)=1.89s max=1.9s
+    http_req_failed................: 66.41% 3965 out of 5970
+run-1-admission.csv: goodput 6.683/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970  2005     1.9     1.9     1.9        0%        0%
+  failures: prefill queue_full 2237, prefill queue_wait 1728
+run 1-admission: ejections 0, dropped iterations 0, swap-in 0 pages
+
+######## run 2-passthrough 21:58:32
+live workers 2, proxy QUEUE=1000000 MAX_QUEUE_WAIT=0 DEADLINE=1h ATTEMPT_TIMEOUT=59m
+    http_req_duration..............: count=5970 med=2s    p(95)=2s   p(99)=2s   max=2.01s
+    http_req_failed................: 99.73% 5954 out of 5970
+run-2-passthrough.csv: goodput 0.053/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970    16     1.0     1.8     1.8        0%        0%
+  failures: prefill status_0 5954
+run 2-passthrough: ejections 0, dropped iterations 0, swap-in 0 pages
+
+######## run 3-admission 22:03:40
+live workers 2, proxy QUEUE=16 MAX_QUEUE_WAIT=1300ms
+    http_req_duration..............: count=5970 med=1.31s p(95)=1.88s p(99)=1.89s max=1.9s
+    http_req_failed................: 66.43% 3966 out of 5970
+run-3-admission.csv: goodput 6.680/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970  2004     1.9     1.9     1.9        0%        0%
+  failures: prefill queue_full 2236, prefill queue_wait 1730
+run 3-admission: ejections 0, dropped iterations 0, swap-in 0 pages
+
+######## run 4-passthrough 22:08:46
+live workers 2, proxy QUEUE=1000000 MAX_QUEUE_WAIT=0 DEADLINE=1h ATTEMPT_TIMEOUT=59m
+    http_req_duration..............: count=5970 med=2s    p(95)=2s   p(99)=2s    max=2.01s
+    http_req_failed................: 99.73% 5954 out of 5970
+run-4-passthrough.csv: goodput 0.053/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970    16     1.0     1.8     1.8        0%        0%
+  failures: prefill status_0 5954
+run 4-passthrough: ejections 0, dropped iterations 0, swap-in 0 pages
+
+######## run 5-admission 22:13:54
+live workers 2, proxy QUEUE=16 MAX_QUEUE_WAIT=1300ms
+    http_req_duration..............: count=5970 med=1.3s  p(95)=1.88s p(99)=1.89s max=1.9s
+    http_req_failed................: 66.43% 3966 out of 5970
+run-5-admission.csv: goodput 6.680/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970  2004     1.9     1.9     1.9        0%        0%
+  failures: prefill queue_full 2236, prefill queue_wait 1730
+run 5-admission: ejections 0, dropped iterations 0, swap-in 0 pages
+
+######## run 6-passthrough 22:19:06
+live workers 2, proxy QUEUE=1000000 MAX_QUEUE_WAIT=0 DEADLINE=1h ATTEMPT_TIMEOUT=59m
+    http_req_duration..............: count=5970 med=2s    p(95)=2s   p(99)=2s    max=2.01s
+    http_req_failed................: 99.73% 5954 out of 5970
+run-6-passthrough.csv: goodput 0.053/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970    16     1.0     1.8     1.8        0%        0%
+  failures: prefill status_0 5954
+run 6-passthrough: ejections 0, dropped iterations 0, swap-in 0 pages
+
+######## report 22:24:13
+deadlines prefill=2s, alone prefill=400ms, 5m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+run-1-admission.csv: goodput 6.683/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970  2005     1.9     1.9     1.9        0%        0%
+  failures: prefill queue_full 2237, prefill queue_wait 1728
+
+run-3-admission.csv: goodput 6.680/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970  2004     1.9     1.9     1.9        0%        0%
+  failures: prefill queue_full 2236, prefill queue_wait 1730
+
+run-5-admission.csv: goodput 6.680/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970  2004     1.9     1.9     1.9        0%        0%
+  failures: prefill queue_full 2236, prefill queue_wait 1730
+
+all 3 runs: goodput range 6.680–6.683/s
+  prefill  p99 1.9 s over 6013 requests
+deadlines prefill=2s, alone prefill=400ms, 5m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+run-2-passthrough.csv: goodput 0.053/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970    16     1.0     1.8     1.8        0%        0%
+  failures: prefill status_0 5954
+
+run-4-passthrough.csv: goodput 0.053/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970    16     1.0     1.8     1.8        0%        0%
+  failures: prefill status_0 5954
+
+run-6-passthrough.csv: goodput 0.053/s of 19.900/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill   5970    16     1.0     1.8     1.8        0%        0%
+  failures: prefill status_0 5954
+
+all 3 runs: goodput range 0.053–0.053/s
+  prefill  p99 1.8 s over 48 requests
