@@ -1,8 +1,9 @@
-// Command placement reports runs of experiment 3 from k6 CSV: goodput, latency per class, failures.
-// Give all runs of one scorer together; each file is one run.
+// Command placement reports k6 runs of experiments 3 and 2a: goodput, latency per class, failures.
+// Give all runs of one config together; each file is one run.
+// With -bins, it writes goodput per bin of finish time for every run as CSV instead.
 //
-//	go run ./experiments/k6/placement -duration 20m -deadline prefill=20s,decode=40s \
-//	    -alone prefill=3946ms,decode=7981ms run1.csv run2.csv run3.csv
+//	go run ./experiments/k6/placement -duration 20m -deadline prefill=21s,decode=39s \
+//	    -alone prefill=4017ms,decode=7710ms run1.csv run2.csv run3.csv
 package main
 
 import (
@@ -20,6 +21,7 @@ func main() {
 	flag.DurationVar(&cfg.duration, "duration", 20*time.Minute, "offered-load window of each run")
 	flag.Var(cfg.deadline, "deadline", "deadline per class sent by the run, e.g. prefill=20s,decode=40s")
 	flag.Var(cfg.alone, "alone", "alone median per class from calibrate, e.g. prefill=3946ms,decode=7981ms")
+	flag.DurationVar(&cfg.bins, "bins", 0, "write goodput per bin of this width as CSV instead of the report")
 	flag.Parse()
 	if err := report(os.Stdout, cfg, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "placement:", err)
@@ -47,6 +49,10 @@ func report(w io.Writer, cfg config, paths []string) error {
 		}
 		r.name = p
 		runs = append(runs, r)
+	}
+	if cfg.bins > 0 {
+		writeBins(w, cfg, runs, cfg.bins)
+		return nil
 	}
 	write(w, cfg, runs)
 	return nil

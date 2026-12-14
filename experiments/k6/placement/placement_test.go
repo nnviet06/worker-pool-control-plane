@@ -13,6 +13,10 @@ func row(metric, value, status, tags string) string {
 	return metric + ",2026-12-13T07:01:53.8455246+07:00," + value + ",,,,,,POST,,,rate,," + status + ",,,," + tags + ",\n"
 }
 
+func req(class string, ms float64, status string) request {
+	return request{class: class, ms: ms, status: status}
+}
+
 func testConfig() config {
 	return config{
 		duration: 10 * time.Second,
@@ -33,8 +37,11 @@ func TestParseKeepsClassAndFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.requests) != 2 || r.requests[0] != (request{"prefill", 5000, "200"}) {
+	if len(r.requests) != 2 || r.requests[0].class != "prefill" || r.requests[0].ms != 5000 || r.requests[0].status != "200" {
 		t.Fatalf("requests %v", r.requests)
+	}
+	if want := time.Date(2026, 12, 13, 0, 1, 53, 845524600, time.UTC); !r.requests[0].at.Equal(want) {
+		t.Errorf("finish time %v, want %v", r.requests[0].at, want)
 	}
 	if r.failed[[2]string{"decode", "queue_full"}] != 2 || r.failed[[2]string{"decode", "status_504"}] != 1 {
 		t.Fatalf("failed %v", r.failed)
@@ -49,11 +56,11 @@ func TestParseNeedsClassTag(t *testing.T) {
 
 func TestStatsCountsGoodputAndMarksCutRequests(t *testing.T) {
 	r := run{requests: []request{
-		{"prefill", 5000, "200"},  // within 2x and 3x
-		{"prefill", 10000, "200"}, // within 3x only
-		{"prefill", 21000, "200"}, // after the deadline: not goodput
-		{"prefill", 20050, "504"}, // cut at the deadline
-		{"prefill", 300, "503"},   // never ran
+		req("prefill", 5000, "200"),  // within 2x and 3x
+		req("prefill", 10000, "200"), // within 3x only
+		req("prefill", 21000, "200"), // after the deadline: not goodput
+		req("prefill", 20050, "504"), // cut at the deadline
+		req("prefill", 300, "503"),   // never ran
 	}}
 	s := stats(testConfig(), "prefill", r)
 	if s.sent != 5 || s.ok != 2 || s.within[0] != 1 || s.within[1] != 2 || len(s.lat) != 4 {
@@ -84,7 +91,7 @@ func TestConfigCheck(t *testing.T) {
 }
 
 func TestWriteReportsEachRunAndThePool(t *testing.T) {
-	r := run{name: "run1", requests: []request{{"prefill", 5000, "200"}, {"decode", 9000, "200"}}, failed: map[[2]string]int{}}
+	r := run{name: "run1", requests: []request{req("prefill", 5000, "200"), req("decode", 9000, "200")}, failed: map[[2]string]int{}}
 	var b bytes.Buffer
 	write(&b, testConfig(), []run{r, r})
 	out := b.String()
@@ -92,5 +99,23 @@ func TestWriteReportsEachRunAndThePool(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("report lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestWriteBinsCountsGoodputByFinishTime(t *testing.T) {
+	t0 := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	at := func(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) }
+	r := run{name: "run1", requests: []request{
+		{"prefill", 5000, "200", at(200)},
+		{"prefill", 21000, "200", at(900)}, // after the deadline: done, not ok
+		{"prefill", 300, "503", at(1100)},
+		{"other", 100, "200", at(5000)}, // no deadline given: left out
+		{"prefill", 6000, "200", at(2500)},
+	}}
+	var b bytes.Buffer
+	writeBins(&b, testConfig(), []run{r}, time.Second)
+	want := "run,start_s,done,ok,goodput\nrun1,0,2,1,1.000\nrun1,1,1,0,0.000\nrun1,2,1,1,1.000\n"
+	if got := b.String(); got != want {
+		t.Errorf("bins\n%s\nwant\n%s", got, want)
 	}
 }

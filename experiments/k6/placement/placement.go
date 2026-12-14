@@ -21,6 +21,7 @@ type config struct {
 	duration time.Duration
 	deadline classDurations
 	alone    classDurations
+	bins     time.Duration // zero for the report
 }
 
 // check needs a deadline and an alone median for every class, and nothing else.
@@ -56,6 +57,7 @@ type request struct {
 	class  string
 	ms     float64
 	status string
+	at     time.Time // when it finished, as k6 stamps it
 }
 
 // run holds what parse keeps from one k6 CSV.
@@ -76,7 +78,7 @@ func parse(r io.Reader) (run, error) {
 	for i, name := range header {
 		col[name] = i
 	}
-	for _, name := range []string{"metric_name", "metric_value", "status", "extra_tags"} {
+	for _, name := range []string{"metric_name", "timestamp", "metric_value", "status", "extra_tags"} {
 		if _, ok := col[name]; !ok {
 			return run{}, fmt.Errorf("missing column %q", name)
 		}
@@ -110,7 +112,11 @@ func parse(r io.Reader) (run, error) {
 			out.failed[[2]string{class, tags.Get("reason")}] += int(v)
 			continue
 		}
-		out.requests = append(out.requests, request{class, v, rec[col["status"]]})
+		at, err := parseTime(rec[col["timestamp"]])
+		if err != nil {
+			return run{}, err
+		}
+		out.requests = append(out.requests, request{class, v, rec[col["status"]], at})
 	}
 }
 
@@ -199,6 +205,64 @@ func write(w io.Writer, cfg config, runs []run) {
 		s := stats(cfg, c, runs...)
 		fmt.Fprintf(w, "  %-8s p99 %s s over %d requests\n", c, s.percentile(0.99), len(s.lat))
 	}
+}
+
+// writeBins writes, per run and bin of finish time, requests done and 200 within the deadline as CSV.
+func writeBins(w io.Writer, cfg config, runs []run, bin time.Duration) {
+	fmt.Fprintln(w, "run,start_s,done,ok,goodput")
+	for _, r := range runs {
+		var done []request
+		for _, q := range r.requests {
+			if _, ok := cfg.deadline[q.class]; ok {
+				done = append(done, q)
+			}
+		}
+		if len(done) == 0 {
+			continue
+		}
+		start, last := done[0].at, done[0].at
+		for _, q := range done {
+			start, last = minTime(start, q.at), maxTime(last, q.at)
+		}
+		start = start.Truncate(bin)
+		counts := make([][2]int, int(last.Sub(start)/bin)+1) // done, ok
+		for _, q := range done {
+			c := &counts[q.at.Sub(start)/bin]
+			c[0]++
+			if q.status == "200" && q.ms <= ms(cfg.deadline[q.class]) {
+				c[1]++
+			}
+		}
+		for i, c := range counts {
+			fmt.Fprintf(w, "%s,%g,%d,%d,%.3f\n", r.name, (time.Duration(i) * bin).Seconds(), c[0], c[1], float64(c[1])/bin.Seconds())
+		}
+	}
+}
+
+// parseTime accepts k6's two time formats: unix seconds and RFC 3339 with nanoseconds.
+func parseTime(s string) (time.Time, error) {
+	if sec, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return time.Unix(sec, 0), nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("timestamp %q: want unix seconds or RFC 3339", s)
+	}
+	return t, nil
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 func share(n, of int) string {
