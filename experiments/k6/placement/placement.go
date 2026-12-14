@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -234,7 +235,7 @@ func writeBins(w io.Writer, cfg config, runs []run, bin time.Duration) {
 			}
 		}
 		for i, c := range counts {
-			fmt.Fprintf(w, "%s,%g,%d,%d,%.3f\n", r.name, (time.Duration(i) * bin).Seconds(), c[0], c[1], float64(c[1])/bin.Seconds())
+			fmt.Fprintf(w, "%s,%g,%d,%d,%.3f\n", filepath.Base(r.name), (time.Duration(i) * bin).Seconds(), c[0], c[1], float64(c[1])/bin.Seconds())
 		}
 	}
 }

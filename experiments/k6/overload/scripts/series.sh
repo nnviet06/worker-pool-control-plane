@@ -7,7 +7,6 @@
 #   series.sh ollama OUTDIR "smoke admission passthrough"     smoke: a short pass-through, discarded
 #   X=6.8 P99_MS=603 START=3 series.sh ...   reuses the X run, numbers runs from 3
 set -u
-export MSYS_NO_PATHCONV=1 # Git Bash: keep container paths as they are for docker
 unset QUEUE MAX_QUEUE_WAIT DEADLINE ATTEMPT_TIMEOUT # set per arm only
 
 if [ $# -ne 3 ]; then
