@@ -1,5 +1,5 @@
 // Prefill and decode in turn through the proxy, for experiment 3 and experiment 1 on Ollama.
-// MODE=warmup sends one at a time, MODE=closed keeps 4 in flight, MODE=rate offers RATE per second.
+// MODE=warmup sends one at a time, MODE=closed keeps VUS in flight (4), MODE=rate offers RATE a second.
 // SAFE=true marks every request safe to fail over; report with placement or recovery.
 //
 //   k6 run -e MODE=rate -e RATE=0.4 -e DURATION=20m -e DEADLINE_PREFILL=20s -e DEADLINE_DECODE=40s \
@@ -25,7 +25,7 @@ const failed = new Counter('failed');
 
 const scenarios = {
   warmup: { executor: 'per-vu-iterations', vus: 1, iterations: 6, maxDuration: '15m' },
-  closed: { executor: 'constant-vus', vus: 4, duration },
+  closed: { executor: 'constant-vus', vus: Number(__ENV.VUS || 4), duration },
   rate: {
     executor: 'constant-arrival-rate',
     rate: Math.round(Number(__ENV.RATE || 0.4) * 3600),
