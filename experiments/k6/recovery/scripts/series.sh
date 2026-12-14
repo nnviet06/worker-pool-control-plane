@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Experiment 1 series: one run per fault on worker a, in the given order, each on a reset pool.
-# A run is invalid with a non-200 before the fault, no fault, any ejection but one of a, or swap-in.
-# The series stops at an invalid run; the commit it ran on goes to OUTDIR/commit.txt.
+# Invalid run: non-200 before the fault, no fault, swap-in, or any load ejection but one of a.
+# Stops at an invalid run or at OUTDIR/STOP; the commit it ran on goes to OUTDIR/commit.txt.
 #
 #   RATE=0.12 series.sh ollama OUTDIR "stop cut stop cut ..."
 #   series.sh fakeworker OUTDIR "stop cut stop cut stop cut"
+#   START=8 RATE=0.12 series.sh ollama OUTDIR "cut stop ..." numbers runs from 8, commit in commit-8.txt
 set -u
 
 if [ $# -ne 3 ]; then
@@ -13,6 +14,9 @@ if [ $# -ne 3 ]; then
 fi
 POOL=$1
 ROOT=$(cd "$(dirname "$0")/../../../.." && pwd)
+# Read before OUTDIR exists; results are data, so only code changes count as dirty.
+COMMIT=$(git -C "$ROOT" rev-parse HEAD)
+DIRTY=$(git -C "$ROOT" status --porcelain -- . ':!experiments/k6/results')
 mkdir -p "$2"
 OUT=$(cd "$2" && { pwd -W 2>/dev/null || pwd; }) # a path k6 can open on Windows too
 FAULTS=$3
@@ -52,6 +56,36 @@ C="timeout 300 docker compose -f $COMPOSE"
 # VM swap counters, read from the Docker Desktop VM.
 pswpin() { wsl -d docker-desktop sh -c "grep pswpin /proc/vmstat" | cut -d' ' -f2; }
 
+hostmb() {
+  powershell.exe -NoProfile -Command \
+    "[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)" | tr -d '\r'
+}
+
+# settle waits until the VM pages in under SETTLE_PAGES in 30 s and the host has SETTLE_MB free.
+settle() {
+  local end=$((SECONDS + ${SETTLE_MAX:-600})) a b
+  b=$(pswpin)
+  while [ "$SECONDS" -lt "$end" ]; do
+    sleep 30
+    a=$b
+    b=$(pswpin)
+    if [ $((b - a)) -lt "${SETTLE_PAGES:-150}" ] && [ "$(hostmb)" -ge "${SETTLE_MB:-1200}" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# idle waits until Ollama a has finished a request left over from a cut, whose cancel was lost.
+idle() {
+  for _ in $(seq 24); do
+    cpu=$(docker stats --no-stream --format '{{.CPUPerc}}' wpcp-ollama-a | tr -d '%\r')
+    [ "${cpu%%.*}" -lt 5 ] && return 0
+    sleep 5
+  done
+  return 1
+}
+
 live() { curl -s -m 2 localhost:9090/debug/state | grep -o '"live":true' | wc -l; }
 
 wait_live() {
@@ -75,18 +109,27 @@ warm() {
   return 1
 }
 
-# reset recreates worker a and the proxy (the whole pool on fakeworker) and waits until both serve.
+# reset recreates adapter a and the proxy, Ollama a only after a stop (the whole fakeworker pool).
 reset() {
   if [ "$POOL" = ollama ]; then
+    services="adapter-a wpcp"
+    [ "$(docker inspect -f '{{.State.Running}}' wpcp-ollama-a 2> /dev/null)" = true ] ||
+      services="ollama-a $services"
+    echo "recreate $services"
     MAX_QUEUE_WAIT=$MAX_QUEUE_WAIT $C up -d --no-build --no-deps --force-recreate \
-      ollama-a adapter-a wpcp > /dev/null 2>&1
+      $services > /dev/null 2>&1
   else
     $C down -t 0 > /dev/null 2>&1
     MAX_QUEUE_WAIT=$MAX_QUEUE_WAIT $C up -d --no-build > /dev/null 2>&1
   fi
   wait_live || return 1
   [ "$POOL" = ollama ] || return 0
-  warm
+  warm || return 1
+  t0=$SECONDS
+  p0=$(pswpin)
+  settle || { echo "machine not settled"; return 1; }
+  idle || { echo "Ollama a still busy"; return 1; }
+  echo "settled in $((SECONDS - t0)) s, swap-in $(($(pswpin) - p0)) pages, host $(hostmb) MB"
 }
 
 load() {
@@ -108,14 +151,17 @@ target() {
   esac
 }
 
-{ git rev-parse HEAD; git status --porcelain | sed 's/^/dirty: /'; } > "$OUT/commit.txt"
-echo "commit $(head -1 "$OUT/commit.txt") ($(grep -c "^dirty" "$OUT/commit.txt") changed files)"
+START=${START:-1}
+commitfile=$OUT/commit.txt
+[ "$START" -eq 1 ] || commitfile=$OUT/commit-$START.txt
+{ echo "$COMMIT"; [ -z "$DIRTY" ] || echo "$DIRTY" | sed 's/^/dirty: /'; } > "$commitfile"
+echo "commit $COMMIT ($(grep -c "^dirty" "$commitfile") changed files)"
 echo "######## build $(date +%T)"
 $C build -q || exit 1
 docker build -q --target netem -t wpcp-netem -f deploy/compose/Dockerfile . > /dev/null || exit 1
 MAX_QUEUE_WAIT=$MAX_QUEUE_WAIT $C up -d --no-build > /dev/null 2>&1
 
-i=0
+i=$((START - 1))
 for fault in $FAULTS; do
   i=$((i + 1))
   tag="$i-$fault"
@@ -126,11 +172,13 @@ for fault in $FAULTS; do
   esac
   echo
   echo "######## run $tag $(date +%T)"
+  [ -e "$OUT/STOP" ] && { echo "STOP: $OUT/STOP found"; break; }
   if ! reset; then
     echo "ABORT: pool not ready (live workers $(live))"
     exit 1
   fi
   echo "live workers $(live)"
+  [ -e "$OUT/STOP" ] && { echo "STOP: $OUT/STOP found"; break; }
 
   stopfile="$OUT/.stop-$tag"
   rm -f "$stopfile"
@@ -146,6 +194,7 @@ for fault in $FAULTS; do
   BUSY=$BUSY BUSY_TIMEOUT=$BUSY_TIMEOUT bash "experiments/faults/$script" "$(target "$fault")" \
     "$PRE" > "$OUT/fault-$tag.txt" 2>&1 &
   fpid=$!
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   load "$OUT/run-$tag.csv"
   wait "$fpid"
   touch "$stopfile"
@@ -155,8 +204,11 @@ for fault in $FAULTS; do
   swapin=0
   [ "$SWAPIN_MAX" -gt 0 ] && swapin=$(($(pswpin) - in0))
   $C logs wpcp > "$OUT/proxy-$tag.log" 2>&1
-  ejects=$(grep -c 'health: ejected' "$OUT/proxy-$tag.log")
-  ejects_a=$(grep -c 'health: ejected a ' "$OUT/proxy-$tag.log")
+  # Only the load counts; the new proxy may eject a worker that is still starting.
+  $C logs --since "$since" wpcp > "$OUT/.load-$tag.log" 2>&1
+  ejects=$(grep -c 'health: ejected' "$OUT/.load-$tag.log")
+  ejects_a=$(grep -c 'health: ejected a ' "$OUT/.load-$tag.log")
+  rm -f "$OUT/.load-$tag.log"
   at=$(sed -n 's/^fault-at //p' "$OUT/fault-$tag.txt")
 
   why=""
