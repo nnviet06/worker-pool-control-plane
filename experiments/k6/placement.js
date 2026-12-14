@@ -1,10 +1,9 @@
-// Experiment 3: prefill and decode in turn through the proxy; the scorer is set on the proxy.
+// Prefill and decode in turn through the proxy, for experiment 3 and experiment 1 on Ollama.
+// MODE=warmup sends one at a time, MODE=closed keeps 4 in flight, MODE=rate offers RATE per second.
+// SAFE=true marks every request safe to fail over; report with placement or recovery.
 //
 //   k6 run -e MODE=rate -e RATE=0.4 -e DURATION=20m -e DEADLINE_PREFILL=20s -e DEADLINE_DECODE=40s \
 //     --out csv=run.csv experiments/k6/placement.js
-//
-// MODE=warmup sends one request at a time, MODE=closed keeps 4 in flight to measure capacity,
-// MODE=rate offers RATE requests per second. Report with experiments/k6/placement.
 import http from 'k6/http';
 import exec from 'k6/execution';
 import { Counter } from 'k6/metrics';
@@ -21,6 +20,7 @@ const deadlineMs = mode === 'warmup'
   ? { prefill: 120000, decode: 120000 } // the first request on a worker loads the model
   : { prefill: toMs(__ENV.DEADLINE_PREFILL || '20s'), decode: toMs(__ENV.DEADLINE_DECODE || '40s') };
 
+const safe = __ENV.SAFE === 'true';
 const failed = new Counter('failed');
 
 const scenarios = {
@@ -46,12 +46,16 @@ export const options = {
 export default function () {
   const cls = classes[exec.scenario.iterationInTest % classes.length];
   const deadline = deadlineMs[cls];
+  const headers = {
+    'X-Wpcp-Class': cls,
+    'X-Wpcp-Deadline-Ms': String(deadline),
+    'X-Wpcp-Attempt-Timeout-Ms': String(deadline - 100),
+  };
+  if (safe) {
+    headers['X-Wpcp-Safe-To-Failover'] = 'true';
+  }
   const res = http.post(`${target}/`, templates[cls].replace('{{nonce}}', nonce()), {
-    headers: {
-      'X-Wpcp-Class': cls,
-      'X-Wpcp-Deadline-Ms': String(deadline),
-      'X-Wpcp-Attempt-Timeout-Ms': String(deadline - 100),
-    },
+    headers,
     tags: { class: cls },
     timeout: '200s', // above every deadline, so only the proxy cuts a request
   });
