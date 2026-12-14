@@ -39,6 +39,7 @@ const scenarios = {
     duration,
     // Every request may stay open until the client gives up, with headroom.
     preAllocatedVUs: Math.max(10, Math.ceil(rate * (timeoutMs / 1000) * 1.5)),
+    maxVUs: Math.max(20, Math.ceil(rate * (timeoutMs / 1000) * 3)),
   },
 };
 if (!scenarios[mode]) {

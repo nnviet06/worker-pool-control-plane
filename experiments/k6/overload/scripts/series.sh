@@ -28,6 +28,7 @@ ollama)
   D=21s # 5x 4017 ms alone (calibrate), rounded up as in exp 3
   D_MS=21000
   ALONE=4017ms
+  WARMUP_DURATION=${WARMUP_DURATION:-5m} # unmeasured load before X, so X starts on a warm VM
   X_DURATION=${X_DURATION:-10m}
   DURATION=${DURATION:-10m}
   SMOKE_DURATION=3m
@@ -41,6 +42,7 @@ fakeworker)
   D=2s
   D_MS=2000
   ALONE=400ms
+  WARMUP_DURATION=0
   X_DURATION=${X_DURATION:-2m}
   DURATION=${DURATION:-5m}
   SMOKE_DURATION=1m
@@ -63,6 +65,12 @@ pswpin() { wsl -d docker-desktop sh -c "grep pswpin /proc/vmstat" | cut -d' ' -f
 hostmb() {
   powershell.exe -NoProfile -Command \
     "[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)" | tr -d '\r'
+}
+
+# hostmem prints the host's available memory and the pages Windows reads back from disk per second.
+hostmem() {
+  powershell.exe -NoProfile -Command "(Get-Counter '\\Memory\\Available MBytes','\\Memory\\Pages Input/sec').CounterSamples |
+    ForEach-Object { [int]\$_.CookedValue }" | tr -d '\r' | paste -sd' ' | awk '{ print "availMB=" $1, "pagesIn/s=" $2 }'
 }
 
 # settle waits until the VM pages in under SETTLE_PAGES in 30 s and the host has SETTLE_MB free.
@@ -122,7 +130,7 @@ warm() {
 # proxy_env prints the compose variables of arm $1; for x and admission k6 sends the deadline.
 proxy_env() {
   case $1 in
-  x) echo "QUEUE=16 MAX_QUEUE_WAIT=$D" ;;
+  warmup | x) echo "QUEUE=16 MAX_QUEUE_WAIT=$D" ;;
   admission) echo "QUEUE=16 MAX_QUEUE_WAIT=$MQW" ;;
   smoke | passthrough) echo "QUEUE=1000000 MAX_QUEUE_WAIT=0 DEADLINE=1h ATTEMPT_TIMEOUT=59m" ;;
   esac
@@ -147,10 +155,10 @@ reset() {
   echo "settled in $((SECONDS - t0)) s, swap-in $(($(pswpin) - p0)) pages, host $(hostmb) MB"
 }
 
-# load runs k6 for arm $1 into CSV $2 for duration $3: a closed loop for x, RATE otherwise.
+# load runs k6 for arm $1 into CSV $2 for duration $3: a closed loop for warmup and x, RATE otherwise.
 load() {
   local arm=$1 mode=rate
-  [ "$arm" = x ] && { arm=admission; mode=closed; }
+  case $arm in warmup | x) arm=admission; mode=closed ;; esac
   [ "$arm" = smoke ] && arm=passthrough
   (cd experiments/k6 && K6_CSV_TIME_FORMAT=rfc3339_nano k6 run -q -e POOL="$POOL" -e ARM="$arm" \
     -e MODE="$mode" -e RATE="${RATE:-1}" -e DURATION="$3" -e DEADLINE="$D" \
@@ -173,7 +181,8 @@ dropped() {
 report() {
   local dur=$1
   shift
-  go run ./experiments/k6/placement -duration "$dur" -deadline prefill="$D" -alone prefill="$ALONE" "$@"
+  go run ./experiments/k6/placement -duration "$dur" -deadline prefill="$D" -alone prefill="$ALONE" "$@" |
+    sed "s#$OUT/##" # file names only, so a log holds no local path
 }
 
 # one runs arm $1 as run $2 for duration $3 and fails if the run cannot start or is invalid.
@@ -185,6 +194,8 @@ one() {
   reset "$arm" || { echo "ABORT: pool not ready (live workers $(live))"; return 1; }
   echo "live workers $(live), proxy $(proxy_env "$arm")"
   [ -e "$OUT/STOP" ] && { echo "STOP: $OUT/STOP found"; return 1; }
+  # A worker ejected while the proxy started would leave the load on one worker.
+  [ "$(live)" -ge 2 ] || { echo "ABORT: live workers $(live) before the load"; return 1; }
 
   rm -f "$stop"
   # Diagnosis only: queue and in-flight count from the proxy, swap-in and worker CPU from the host.
@@ -198,6 +209,10 @@ one() {
       echo "$(date +%T) pswpin $(pswpin)"
       n=0; while [ $n -lt 60 ] && [ ! -e "$stop" ]; do sleep 1; n=$((n + 1)); done
     done) > "$OUT/vmswap-$tag.txt" 2> /dev/null &
+    (while [ ! -e "$stop" ]; do
+      echo "$(date +%T) $(hostmem)"
+      n=0; while [ $n -lt 30 ] && [ ! -e "$stop" ]; do sleep 1; n=$((n + 1)); done
+    done) > "$OUT/hostmem-$tag.txt" 2> /dev/null &
     (while [ ! -e "$stop" ]; do
       docker stats --no-stream --format "$(date +%T) {{.Name}} {{.CPUPerc}}" \
         wpcp-ollama-a wpcp-ollama-b
@@ -224,6 +239,7 @@ one() {
   if [ "$arm" = x ] && durations "$OUT/run-$tag.csv" | grep -qv ' 200$'; then
     why="$why non-200 in X"
   fi
+  [ "$arm" = warmup ] && return 0 # its only job is to page the VM in
   [ -z "$why" ] && return 0
   echo "STOP: run $tag invalid:$why"
   return 1
@@ -239,6 +255,9 @@ $C build -q || exit 1
 env $(proxy_env x) $C up -d --no-build > /dev/null 2>&1
 
 if [ -z "${X:-}" ]; then
+  if [ "$WARMUP_DURATION" != 0 ]; then
+    one warmup warmup "$WARMUP_DURATION" || exit 1
+  fi
   one x x "$X_DURATION" || exit 1
   X=$(report "$X_DURATION" "$OUT/run-x.csv" | sed -n 's/.*: goodput \([0-9.]*\)\/s of.*/\1/p')
   P99_MS=$(durations "$OUT/run-x.csv" | awk '$2 == 200 { print $1 }' | sort -n |
