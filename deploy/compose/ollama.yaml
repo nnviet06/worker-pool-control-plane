@@ -1,6 +1,6 @@
 # The proxy in front of two Ollama workers, set up as in experiment 0 (experiments/probe).
 # Needs the ollama-models volume with llama32-1b-q4-t6, created by the probe setup.
-# SCORER, SLOWDOWN (a table under /config) and MAX_QUEUE_WAIT set the proxy for each run.
+# SCORER, SLOWDOWN, QUEUE, MAX_QUEUE_WAIT, DEADLINE and ATTEMPT_TIMEOUT set the proxy for each run.
 name: wpcp-ollama
 
 x-ollama: &ollama
@@ -50,11 +50,12 @@ services:
       - -listen=0.0.0.0:8080
       - -admin=0.0.0.0:9090
       - -workers=a=adapter-a:50051,b=adapter-b:50051
-      - -deadline=60s
-      - -attempt-timeout=30s
+      - -deadline=${DEADLINE:-60s}
+      - -attempt-timeout=${ATTEMPT_TIMEOUT:-30s}
       - -probe-timeout=400ms
       - -scorer=${SCORER:-leastinflight}
       - -slowdown=${SLOWDOWN:-}
+      - -queue=${QUEUE:-16}
       - -max-queue-wait=${MAX_QUEUE_WAIT:-2s}
     volumes:
       - .:/config:ro # tables as /config/...

@@ -751,6 +751,17 @@ Run on 2026-12-14; numbers and caveats in `experiments/failover/README.md`.
   moves next to a `prefill`, is not covered.
 - **fakeworker passes.** 6 of 6 runs, goodput back within 2.0 s.
 
+### Experiment 2a results
+
+Run on 2026-12-14; numbers and caveats in `experiments/overload/README.md`.
+
+- **Passes on both pools.** At 3× capacity, admission kept goodput at 1.01X on fakeworker (3 of 3
+  runs) and 1.04X on Ollama (1 run); pass-through fell to 0.008X and 0.05X, with 99.7% and 98.4%
+  of requests timing out at the client.
+- **Admission protects goodput, not latency.** Admitted requests finished close to the deadline
+  (median 1.9 s of 2 s, 19.8 s of 21 s), because max queue wait is the deadline minus the p99
+  service time.
+
 ### Experiment 3 has two runs
 
 **Main run: real worker plus calibrated table.** Ollama workers on core sets,

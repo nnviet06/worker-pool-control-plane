@@ -1,5 +1,5 @@
 # The proxy in front of two fakeworkers, for development and fault injection; no restart policy.
-# SCORER, SLOWDOWN (a table under /config) and MAX_QUEUE_WAIT set the proxy for each run.
+# SCORER, SLOWDOWN, QUEUE, MAX_QUEUE_WAIT, DEADLINE and ATTEMPT_TIMEOUT set the proxy for each run.
 # FAKE_LATENCY sets the workers' service time per class, e.g. prefill=400ms,decode=800ms.
 name: wpcp
 
@@ -28,7 +28,10 @@ services:
       - -workers=a=fakeworker-a:50051,b=fakeworker-b:50051
       - -scorer=${SCORER:-leastinflight}
       - -slowdown=${SLOWDOWN:-}
+      - -queue=${QUEUE:-16}
       - -max-queue-wait=${MAX_QUEUE_WAIT:-2s}
+      - -deadline=${DEADLINE:-5s}
+      - -attempt-timeout=${ATTEMPT_TIMEOUT:-3s}
     volumes:
       - .:/config:ro # tables as /config/...
     ports:

@@ -1,0 +1,103 @@
+commit 0f0dce3db0bee7fe55c4bac0caa949911a82fc02 (0 changed files)
+######## build 23:07:29
+ Image wpcp-ollama-adapter Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Building 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp Built 
+ Image wpcp-ollama-adapter Built 
+
+######## run warmup 23:07:46
+settled in 126 s, swap-in 181 pages, host 1202 MB
+live workers 2, proxy QUEUE=16 MAX_QUEUE_WAIT=21s
+    http_req_duration..............: count=112 med=11.06s p(95)=11.32s p(99)=11.45s max=11.56s
+    http_req_failed................: 0.00%  0 out of 112
+run-warmup.csv: goodput 0.373/s of 0.373/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill    112   112    11.1    11.3    11.5        2%      100%
+  failures: none
+run warmup: ejections 0, dropped iterations 0, swap-in 131 pages
+
+######## run x 23:15:46
+settled in 156 s, swap-in 3 pages, host 1227 MB
+live workers 2, proxy QUEUE=16 MAX_QUEUE_WAIT=21s
+    http_req_duration..............: count=212 med=11.46s p(95)=11.76s p(99)=11.87s max=11.99s
+    http_req_failed................: 0.00%  0 out of 212
+run-x.csv: goodput 0.353/s of 0.353/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill    212   212    11.5    11.8    11.9        1%      100%
+  failures: none
+run x: ejections 0, dropped iterations 0, swap-in 575 pages
+
+X 0.353/s, p99 of 200 in X 11883 ms, rate 1.059/s, max queue wait 9000ms
+
+######## run smoke 23:29:01
+settled in 369 s, swap-in 11 pages, host 1431 MB
+live workers 2, proxy QUEUE=1000000 MAX_QUEUE_WAIT=0 DEADLINE=1h ATTEMPT_TIMEOUT=59m
+    http_req_duration..............: count=191 med=20.99s p(95)=21s    p(99)=21s   max=21.01s
+    http_req_failed................: 94.76% 181 out of 191
+run-smoke.csv: goodput 0.056/s of 1.061/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill    191    10    11.3    18.5    18.5        2%        3%
+  failures: prefill status_0 181
+run smoke: ejections 0, dropped iterations 0, swap-in 706 pages
+
+######## report 23:39:03
+
+######## second launch: admission and passthrough, X and p99 from the first
+commit 0f0dce3db0bee7fe55c4bac0caa949911a82fc02 (0 changed files)
+######## build 23:40:28
+ Image wpcp-ollama-adapter Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Building 
+ Image wpcp Built 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp-ollama-adapter Built 
+
+X 0.353/s, p99 of 200 in X 11883 ms, rate 1.059/s, max queue wait 9000ms
+
+######## run 1-admission 23:40:48
+settled in 186 s, swap-in 11 pages, host 1283 MB
+live workers 2, proxy QUEUE=16 MAX_QUEUE_WAIT=9000ms
+    http_req_duration..............: count=636 med=9.07s  p(95)=20.17s p(99)=20.35s max=20.4s
+    http_req_failed................: 65.40% 416 out of 636
+run-1-admission.csv: goodput 0.367/s of 1.060/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill    636   220    19.8    20.3    20.4        0%        1%
+  failures: prefill queue_wait 416
+run 1-admission: ejections 0, dropped iterations 0, swap-in 968 pages
+
+######## run 2-passthrough 23:54:43
+settled in 187 s, swap-in 8 pages, host 1451 MB
+live workers 2, proxy QUEUE=1000000 MAX_QUEUE_WAIT=0 DEADLINE=1h ATTEMPT_TIMEOUT=59m
+    http_req_duration..............: count=636 med=20.99s p(95)=21s    p(99)=21s    max=21.01s
+    http_req_failed................: 98.42% 626 out of 636
+run-2-passthrough.csv: goodput 0.017/s of 1.060/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill    636    10    11.6    19.0    19.0        0%        1%
+  failures: prefill status_0 626
+run 2-passthrough: ejections 0, dropped iterations 0, swap-in 996 pages
+
+######## report 00:08:44
+deadlines prefill=21s, alone prefill=4.017s, 10m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+run-1-admission.csv: goodput 0.367/s of 1.060/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill    636   220    19.8    20.3    20.4        0%        1%
+  failures: prefill queue_wait 416
+
+all 1 runs: goodput range 0.367–0.367/s
+  prefill  p99 20.4 s over 220 requests
+deadlines prefill=21s, alone prefill=4.017s, 10m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+run-2-passthrough.csv: goodput 0.017/s of 1.060/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  prefill    636    10    11.6    19.0    19.0        0%        1%
+  failures: prefill status_0 626
+
+all 1 runs: goodput range 0.017–0.017/s
+  prefill  p99 19.0 s over 10 requests
