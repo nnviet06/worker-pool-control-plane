@@ -1,0 +1,15 @@
+######## run warmup
+wpcp-1  | 2026/12/14 16:07:48 wpcp: 2 workers, limit 4, scorer leastinflight
+wpcp-1  | 2026/12/14 16:07:48 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+######## run x
+wpcp-1  | 2026/12/14 16:15:47 wpcp: 2 workers, limit 4, scorer leastinflight
+wpcp-1  | 2026/12/14 16:15:47 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+######## run smoke
+wpcp-1  | 2026/12/14 16:29:03 wpcp: 2 workers, limit 4, scorer leastinflight
+wpcp-1  | 2026/12/14 16:29:03 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+######## run 1-admission
+wpcp-1  | 2026/12/14 16:40:53 wpcp: 2 workers, limit 4, scorer leastinflight
+wpcp-1  | 2026/12/14 16:40:53 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+######## run 2-passthrough
+wpcp-1  | 2026/12/14 16:54:45 wpcp: 2 workers, limit 4, scorer leastinflight
+wpcp-1  | 2026/12/14 16:54:45 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
