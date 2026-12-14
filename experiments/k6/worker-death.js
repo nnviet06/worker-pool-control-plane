@@ -1,12 +1,10 @@
 // Worker death under steady load: one worker is stopped partway through the run.
+// TARGET is the proxy, DIE_URL the worker to stop; SAFE=false sends no safe-to-fail-over header.
+// FAULT=none sends load only, for a fault from experiments/faults.
 //
-//   k6 run -e RATE=10 -e DURATION=30s -e DIE_AT=10s experiments/k6/worker-death.js
-//
-// TARGET is the proxy, DIE_URL the admin address of the worker to stop.
-// SAFE=false sends requests without X-Wpcp-Safe-To-Failover, for comparison.
-// FAULT=none sends load only, for a worker stopped by experiments/faults/stop-worker.sh.
+//   k6 run -e RATE=6 -e DURATION=30s -e DIE_AT=10s experiments/k6/worker-death.js
 import http from 'k6/http';
-import { Rate, Trend } from 'k6/metrics';
+import { Counter, Rate, Trend } from 'k6/metrics';
 
 const target = __ENV.TARGET || 'http://127.0.0.1:8080';
 const dieURL = __ENV.DIE_URL || 'http://127.0.0.1:8081';
@@ -14,6 +12,7 @@ const safe = __ENV.SAFE !== 'false';
 
 const success = new Rate('success');
 const served = new Trend('served_duration', true);
+const failed = new Counter('failed');
 
 export const options = {
   scenarios: {
@@ -47,6 +46,8 @@ export function load() {
   success.add(res.status === 200);
   if (res.status === 200) {
     served.add(res.timings.duration);
+  } else {
+    failed.add(1, { reason: res.headers['X-Wpcp-Reason'] || `status_${res.status}` });
   }
 }
 

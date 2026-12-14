@@ -742,6 +742,15 @@ end-of-test summary. k6 writes its time series with `--out csv`, and a small
 script under `experiments/k6/` computes success rate over time and the
 recovery gap.
 
+### Experiment 1 results
+
+Run on 2026-12-14; numbers and caveats in `experiments/failover/README.md`.
+
+- **Ollama passes for the three cases tried.** 10 process stops and 10 network cuts: all 26 safe
+  requests in flight returned 200 within their deadline. A `decode` that has run longer, then
+  moves next to a `prefill`, is not covered.
+- **fakeworker passes.** 6 of 6 runs, goodput back within 2.0 s.
+
 ### Experiment 3 has two runs
 
 **Main run: real worker plus calibrated table.** Ollama workers on core sets,

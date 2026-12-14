@@ -53,14 +53,12 @@ func New(p *pool.Pool, pk *picker.Picker, l Limiter, qc queue.Config, now func()
 	return &Controller{pool: p, picker: pk, limiter: l, now: now, queue: queue.New[*waiter](qc)}
 }
 
-// Acquire reserves a slot for class c, queueing at the limit; the caller must Release it.
-// It returns a *RejectError when the request is not served, or ctx's error if ctx ends first.
+// Acquire reserves a slot for class c, to be Released, queueing at the limit; or a *RejectError.
 func (c *Controller) Acquire(ctx context.Context, class pool.Class, deadline time.Time) (*pool.Worker, error) {
 	return c.acquire(ctx, class, deadline, false, nil)
 }
 
-// AcquireFront is Acquire for a failover from failed; it is never placed on failed.
-// It was admitted once already, so it waits at the queue head and is never rejected as queue_full.
+// AcquireFront is Acquire for a failover: never on failed, at the queue head, never queue_full.
 func (c *Controller) AcquireFront(ctx context.Context, class pool.Class, deadline time.Time, failed *pool.Worker) (*pool.Worker, error) {
 	return c.acquire(ctx, class, deadline, true, failed)
 }

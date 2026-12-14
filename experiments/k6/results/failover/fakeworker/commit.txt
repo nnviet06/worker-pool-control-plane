@@ -1,0 +1,2 @@
+6e25386a27bb3d1f94d1c06aa0031d5ab0670c28
+dirty: ?? experiments/k6/results/failover/

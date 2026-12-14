@@ -1,5 +1,4 @@
-// Command run drives experiment 0 against the Ollama workers of compose.yaml, one JSONL line per
-// request and per case.
+// Command run drives experiment 0 against the Ollama workers, one JSONL line per request and case.
 // Protocol and setup are in experiments/probe/README.md.
 //
 //	go run ./experiments/probe/run -exp 0a -out 0a.jsonl
@@ -159,7 +158,6 @@ func run(ctx context.Context, cfg config) error {
 }
 
 // runCase runs warm-up, background loops and measured requests to A, then writes the case line.
-// Warm-up runs before the loops: it brings the model back into RAM and must not wait on contention.
 func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	fmt.Fprintf(os.Stderr, "round %d case %s\n", round, c.name)
 	if err := r.waitIdle(ctx); err != nil {
@@ -178,6 +176,7 @@ func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 	r.host.reset()
 	line.Start = time.Now()
 
+	// Warm-up brings the model back into RAM, before the loops so it does not wait on contention.
 	for i := range r.cfg.warmup {
 		r.send(ctx, round, c.name, probelog.RoleWarmup, c.measured[i%len(c.measured)])
 	}
@@ -224,8 +223,7 @@ func (r *runner) runCase(ctx context.Context, round int, c caseSpec) error {
 
 const loopSettle = 2 * time.Second
 
-// settled reports whether a class in a bounded case has more than n/2 timeouts.
-// Its median is then at least the timeout whatever the rest do, so the rest are skipped.
+// settled reports whether a bounded case has more than n/2 timeouts, which settles its median.
 func settled(cas string, timeouts, n int) bool {
 	return probelog.Bounded(cas) && timeouts > n/2
 }
@@ -249,8 +247,7 @@ const (
 	idleWait  = 10 * time.Second
 )
 
-// waitIdle returns once no worker is busy, or an error after idleTries checks.
-// A request cut off by a timeout must not run on into the next case.
+// waitIdle waits until no worker is busy, so no request runs into the next case; idleTries checks.
 func (r *runner) waitIdle(ctx context.Context) error {
 	var busy string
 	for range idleTries {
@@ -268,8 +265,7 @@ func (r *runner) waitIdle(ctx context.Context) error {
 	return fmt.Errorf("workers not idle: %s", busy)
 }
 
-// busy says what keeps the workers from idle, or "" when CPU is low and one-token pings are fast.
-// B is checked only in 0a; in 0b it is stopped.
+// busy says what keeps the workers from idle, or "" if CPU is low and pings are fast; B only in 0a.
 func (r *runner) busy(ctx context.Context) (string, error) {
 	args := []string{"stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}}", r.cfg.containerA}
 	if r.cfg.exp == "0a" {
@@ -312,8 +308,7 @@ func (r *runner) busy(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-// loop keeps exactly one request of the class in flight on one worker until ctx ends.
-// The request cut off at the end of the case is not written.
+// loop keeps one request of the class in flight on a worker until ctx ends; the last isn't written.
 func (r *runner) loop(ctx context.Context, round int, cas, worker, url, class string) {
 	for ctx.Err() == nil {
 		rec := r.newRequest(round, cas, probelog.RoleBackground, worker, class)

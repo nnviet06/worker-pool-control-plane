@@ -11,14 +11,25 @@ the time it was sent as `fault-at`.
 
 fakeworker also stops on `POST /die`, which `worker-death.js` sends itself when `FAULT` is not set.
 
+With `BUSY=<worker-id>`, both scripts also wait, after the delay, until that worker holds at least
+one request (`wait-busy.sh`, which reads the proxy's `/debug/state`), so the fault hits requests in
+flight. The proxy's state times the fault only; no number in a result comes from it.
+
 ## Run with load
 
 ```
 docker compose -f deploy/compose/compose.yaml up -d
 experiments/faults/cut-network.sh fakeworker-a 10 &
-k6 run --out csv=run.csv -e RATE=10 -e DURATION=30s -e FAULT=none experiments/k6/worker-death.js
+K6_CSV_TIME_FORMAT=rfc3339_nano k6 run --out csv=run.csv -e RATE=6 -e DURATION=30s -e FAULT=none \
+  experiments/k6/worker-death.js
 go run ./experiments/k6/recovery -in run.csv -fault-at <fault-at> > series.csv
 ```
+
+`recovery` writes goodput per second to stdout, and to stderr the recovery time and the requests
+around the fault: those that finished before it, those in flight at it, and every non-200 after it
+by status and reason. `K6_CSV_TIME_FORMAT=rfc3339_nano` makes a request's start, its end minus its
+duration, exact to the millisecond. `RATE=6` keeps the load below one fakeworker (200 ms, cap 2:
+10 per second), so the remaining worker can carry it.
 
 `FAULT=none` sends load only, so the script is the only fault. Recreate the pool before the next run
 (`docker compose down`, then `up -d`): a stopped worker has no restart policy, and a cut lasts until
@@ -26,11 +37,12 @@ the worker container stops.
 
 ## How the cut works
 
-`cut-network.sh` builds the `netem` target of `deploy/compose/Dockerfile` (alpine with `tc`) and
-starts it as a helper in the worker's network namespace (`--network container:<worker>`). Only the
-helper gets `NET_ADMIN`; the worker image needs neither `tc` nor extra capabilities. At the fault
-time it runs `tc qdisc add dev eth0 root netem loss 100%` through `docker exec` (about 0.2 s between
-`fault-at` and `cut`), then removes the helper. The qdisc stays on the worker's interface.
+`cut-network.sh` builds the `netem` target of `deploy/compose/Dockerfile` (alpine with `tc`) when
+the `wpcp-netem` image is missing, and starts it as a helper in the worker's network namespace
+(`--network container:<worker>`). Only the helper gets `NET_ADMIN`; the worker image needs neither
+`tc` nor extra capabilities. At the fault time it runs `tc qdisc add dev eth0 root netem loss 100%`
+through `docker exec` (about 0.2 s between `fault-at` and `cut`), then removes the helper. The qdisc
+stays on the worker's interface.
 
 Dropping what the worker sends is enough: requests and probes reach it, but no answer comes back, so
 both sides of the connection hang. The script refuses a worker on more than one network, where

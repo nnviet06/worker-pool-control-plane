@@ -1,0 +1,389 @@
+commit 6e25386a27bb3d1f94d1c06aa0031d5ab0670c28 (2 changed files)
+######## build 11:43:55
+ Image wpcp-ollama-adapter Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Building 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp Built 
+
+######## run 1-stop 11:44:16
+recreate adapter-a wpcp
+settled in 62 s, swap-in 71 pages, host 1205 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.7s p(95)=12.18s p(99)=14.82s max=16.58s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m57.0322362s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      16.6s total,    3.6s in at the fault
+after it, not 200: by status none, by reason none
+run 1-stop: fault 2026-12-14T04:47:59.032236200Z, swap-in 1804 pages, ejections 1
+
+######## run 2-cut 11:51:01
+recreate ollama-a adapter-a wpcp
+settled in 32 s, swap-in 0 pages, host 1240 MB
+live workers 2
+    http_req_duration..............: count=49 med=5.54s p(95)=12.15s p(99)=16.61s max=19.64s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.3359374s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.6s total,    5.1s in at the fault
+after it, not 200: by status none, by reason none
+run 2-cut: fault 2026-12-14T04:54:18.335937400Z, swap-in 287 pages, ejections 1
+
+######## run 3-stop 11:57:18
+recreate adapter-a wpcp
+settled in 33 s, swap-in 3 pages, host 1337 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.78s p(95)=12.19s p(99)=12.41s max=12.6s 
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m59.8017971s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   2 requests, 2 returned 200
+  decode   status 200      12.6s total,    6.3s in at the fault
+  prefill  status 200       4.8s total,    0.1s in at the fault
+after it, not 200: by status none, by reason none
+run 3-stop: fault 2026-12-14T05:00:33.801797100Z, swap-in 303 pages, ejections 1
+
+######## run 4-cut 12:03:32
+recreate ollama-a adapter-a wpcp
+settled in 122 s, swap-in 764 pages, host 1202 MB
+live workers 2
+    http_req_duration..............: count=49 med=5.08s p(95)=12.57s p(99)=16.4s max=19.45s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.3188589s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.5s total,    5.1s in at the fault
+after it, not 200: by status none, by reason none
+run 4-cut: fault 2026-12-14T05:08:21.318858900Z, swap-in 1532 pages, ejections 1
+
+######## run 5-stop 12:11:22
+recreate adapter-a wpcp
+settled in 33 s, swap-in 14 pages, host 1371 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.51s p(95)=12.12s p(99)=14.71s max=16.57s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m56.7647392s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      16.6s total,    3.6s in at the fault
+after it, not 200: by status none, by reason none
+run 5-stop: fault 2026-12-14T05:14:35.764739200Z, swap-in 536 pages, ejections 1
+
+######## run 6-cut 12:17:38
+recreate ollama-a adapter-a wpcp
+settled in 246 s, swap-in 75 pages, host 1216 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.88s p(95)=12.06s p(99)=16.24s max=19.26s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.7196283s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.3s total,    5.1s in at the fault
+after it, not 200: by status none, by reason none
+run 6-cut: fault 2026-12-14T05:24:30.719628300Z, swap-in 237 pages, ejections 1
+
+######## run 7-stop 12:27:31
+recreate adapter-a wpcp
+settled in 217 s, swap-in 27 pages, host 1237 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.5s  p(95)=11.99s p(99)=12.09s max=12.1s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m59.0195001s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   2 requests, 2 returned 200
+  decode   status 200      12.1s total,    6.2s in at the fault
+  prefill  status 200       4.5s total,    0.1s in at the fault
+after it, not 200: by status none, by reason none
+run 7-stop: fault 2026-12-14T05:33:51.019500100Z, swap-in 201 pages, ejections 1
+
+######## run 8-cut 12:36:50
+recreate ollama-a adapter-a wpcp
+settled in 246 s, swap-in 28 pages, host 1239 MB
+live workers 2
+    http_req_duration..............: count=49 med=5.61s p(95)=12.37s p(99)=16.8s max=19.92s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.6699912s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.9s total,    5.1s in at the fault
+after it, not 200: by status none, by reason none
+run 8-cut: fault 2026-12-14T05:43:23.669991200Z, swap-in 219 pages, ejections 2
+STOP: run 8-cut invalid: ejections 2 (of a 2)
+EXIT 0 12:46:23
+commit 6e25386a27bb3d1f94d1c06aa0031d5ab0670c28 (2 changed files)
+######## build 15:10:03
+ Image wpcp Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Built 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp-ollama-adapter Built 
+
+######## run 8-cut 15:10:21
+recreate adapter-a wpcp
+settled in 337 s, swap-in 4 pages, host 1274 MB
+live workers 2
+    http_req_duration..............: count=49 med=6.31s p(95)=12.63s p(99)=17.48s max=20.79s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.4937955s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      20.8s total,    5.1s in at the fault
+after it, not 200: by status none, by reason none
+run 8-cut: fault 2026-12-14T08:18:38.493795500Z, swap-in 161 pages, ejections 1
+
+######## run 9-stop 15:21:40
+recreate adapter-a wpcp
+settled in 33 s, swap-in 1 pages, host 1252 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.61s p(95)=11.96s p(99)=12.04s max=12.07s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          2m0.0479285s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   2 requests, 2 returned 200
+  decode   status 200      12.1s total,    6.5s in at the fault
+  prefill  status 200       4.6s total,    0.4s in at the fault
+after it, not 200: by status none, by reason none
+run 9-stop: fault 2026-12-14T08:24:56.047928500Z, swap-in 162 pages, ejections 1
+
+######## run 10-cut 15:27:56
+recreate ollama-a adapter-a wpcp
+settled in 399 s, swap-in 3 pages, host 1259 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.79s p(95)=11.9s p(99)=16.14s max=19.22s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.4500555s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.2s total,    5.0s in at the fault
+after it, not 200: by status none, by reason none
+run 10-cut: fault 2026-12-14T08:37:23.450055500Z, swap-in 276 pages, ejections 1
+
+######## run 11-stop 15:40:23
+recreate adapter-a wpcp
+machine not settled
+ABORT: pool not ready (live workers 2)
+EXIT 1 15:51:14
+commit 6e25386a27bb3d1f94d1c06aa0031d5ab0670c28 (2 changed files)
+######## build 15:51:34
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Built 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp-ollama-adapter Built 
+
+######## run 11-stop 15:51:51
+recreate adapter-a wpcp
+settled in 430 s, swap-in 8 pages, host 981 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.43s p(95)=11.82s p(99)=11.96s max=12.01s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          2m0.0111206s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   2 requests, 2 returned 200
+  decode   status 200      12.0s total,    6.3s in at the fault
+  prefill  status 200       4.4s total,    0.2s in at the fault
+after it, not 200: by status none, by reason none
+run 11-stop: fault 2026-12-14T09:01:43.011120600Z, swap-in 150 pages, ejections 1
+
+######## run 12-cut 16:04:43
+recreate ollama-a adapter-a wpcp
+settled in 520 s, swap-in 181 pages, host 1100 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.53s p(95)=11.96s p(99)=15.97s max=19.09s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.5407198s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.1s total,    5.0s in at the fault
+after it, not 200: by status none, by reason none
+run 12-cut: fault 2026-12-14T09:16:10.540719800Z, swap-in 301 pages, ejections 1
+
+######## run 13-stop 16:19:11
+recreate adapter-a wpcp
+machine not settled
+ABORT: pool not ready (live workers 2)
+EXIT 1 16:30:02
+commit 6e25386a27bb3d1f94d1c06aa0031d5ab0670c28 (2 changed files)
+######## build 16:36:50
+ Image wpcp Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp Built 
+ Image wpcp-ollama-adapter Built 
+
+######## run 13-stop 16:37:06
+recreate adapter-a wpcp
+settled in 183 s, swap-in 2080 pages, host 1058 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.25s p(95)=11.89s p(99)=14.32s max=16.24s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m56.7234811s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      16.2s total,    3.7s in at the fault
+after it, not 200: by status none, by reason none
+run 13-stop: fault 2026-12-14T09:42:53.723481100Z, swap-in 2292 pages, ejections 1
+
+######## run 14-cut 16:45:55
+recreate ollama-a adapter-a wpcp
+settled in 184 s, swap-in 597 pages, host 1025 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.82s p(95)=12.13s p(99)=16.28s max=19.42s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.189766s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.4s total,    5.3s in at the fault
+after it, not 200: by status none, by reason none
+run 14-cut: fault 2026-12-14T09:51:44.189766000Z, swap-in 1087 pages, ejections 1
+
+######## run 15-stop 16:54:44
+recreate adapter-a wpcp
+settled in 32 s, swap-in 13 pages, host 1009 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.51s p(95)=12.18s p(99)=14.45s max=16.16s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m56.5150907s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      16.2s total,    3.6s in at the fault
+after it, not 200: by status none, by reason none
+run 15-stop: fault 2026-12-14T09:57:57.515090700Z, swap-in 388 pages, ejections 1
+
+######## run 16-cut 17:00:59
+recreate ollama-a adapter-a wpcp
+settled in 32 s, swap-in 2 pages, host 1157 MB
+live workers 2
+    http_req_duration..............: count=49 med=5.17s p(95)=12.18s p(99)=16.36s max=19.52s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.2493287s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.5s total,    5.1s in at the fault
+after it, not 200: by status none, by reason none
+run 16-cut: fault 2026-12-14T10:04:16.249328700Z, swap-in 263 pages, ejections 1
+
+######## run 17-stop 17:07:17
+recreate adapter-a wpcp
+settled in 32 s, swap-in 6 pages, host 1051 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.78s p(95)=12.19s p(99)=12.46s max=12.47s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          2m0.1199598s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   2 requests, 2 returned 200
+  decode   status 200      12.5s total,    6.5s in at the fault
+  prefill  status 200       4.8s total,    0.3s in at the fault
+after it, not 200: by status none, by reason none
+run 17-stop: fault 2026-12-14T10:10:32.119959800Z, swap-in 237 pages, ejections 1
+
+######## run 18-cut 17:13:31
+recreate ollama-a adapter-a wpcp
+settled in 338 s, swap-in 135 pages, host 1044 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.95s p(95)=12.18s p(99)=16.29s max=19.29s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m58.0497979s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      19.3s total,    5.3s in at the fault
+after it, not 200: by status none, by reason none
+run 18-cut: fault 2026-12-14T10:21:59.049797900Z, swap-in 231 pages, ejections 1
+
+######## run 19-stop 17:24:59
+recreate adapter-a wpcp
+settled in 32 s, swap-in 2 pages, host 1040 MB
+live workers 2
+    http_req_duration..............: count=49 med=4.52s p(95)=12.16s p(99)=14.78s max=16.67s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m57.0636686s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  decode   status 200      16.7s total,    3.6s in at the fault
+after it, not 200: by status none, by reason none
+run 19-stop: fault 2026-12-14T10:28:12.063668600Z, swap-in 234 pages, ejections 1
+
+######## run 20-cut 17:31:13
+recreate ollama-a adapter-a wpcp
+settled in 185 s, swap-in 54 pages, host 1007 MB
+live workers 2
+    http_req_duration..............: count=49 med=7.1s p(95)=12.08s p(99)=13.31s max=13.47s
+    http_req_failed................: 0.00%  0 out of 49
+fault at:          1m59.2342727s
+pre-fault goodput: 0.2/s
+success rate:      100.0% (49/49)
+recovery:          not recovered within the run
+before the fault:  19 requests, 0 not 200
+in flight at it:   2 requests, 2 returned 200
+  decode   status 200      13.5s total,    6.3s in at the fault
+  prefill  status 200       7.1s total,    0.2s in at the fault
+after it, not 200: by status none, by reason none
+run 20-cut: fault 2026-12-14T10:37:05.234272700Z, swap-in 258 pages, ejections 1
+EXIT 0 17:40:04

@@ -1,0 +1,80 @@
+== 1-stop
+2026/12/14 04:44:17 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 04:44:17 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 04:48:00 health: ejected a for 5s
+== 2-cut
+2026/12/14 04:51:03 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 04:51:03 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 04:54:20 health: ejected a for 5s
+== 3-stop
+2026/12/14 04:57:20 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 04:57:20 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 05:00:35 health: ejected a for 5s
+== 4-cut
+2026/12/14 05:03:34 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 05:03:34 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 05:08:23 health: ejected a for 5s
+== 5-stop
+2026/12/14 05:11:24 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 05:11:24 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 05:14:37 health: ejected a for 5s
+== 6-cut
+2026/12/14 05:17:39 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 05:17:39 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 05:24:32 health: ejected a for 5s
+== 7-stop
+2026/12/14 05:27:32 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 05:27:32 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 05:33:52 health: ejected a for 5s
+== 8-cut
+2026/12/14 08:10:23 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 08:10:23 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 08:18:40 health: ejected a for 5s
+== 9-stop
+2026/12/14 08:21:42 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 08:21:42 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 08:24:58 health: ejected a for 5s
+== 10-cut
+2026/12/14 08:28:00 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 08:28:00 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 08:37:25 health: ejected a for 5s
+== 11-stop
+2026/12/14 08:51:53 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 08:51:53 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 09:01:44 health: ejected a for 5s
+== 12-cut
+2026/12/14 09:04:46 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 09:04:46 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 09:16:12 health: ejected a for 5s
+== 13-stop
+2026/12/14 09:37:08 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 09:37:08 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 09:42:55 health: ejected a for 5s
+== 14-cut
+2026/12/14 09:45:57 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 09:45:57 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 09:51:46 health: ejected a for 5s
+== 15-stop
+2026/12/14 09:54:46 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 09:54:46 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 09:57:59 health: ejected a for 5s
+== 16-cut
+2026/12/14 10:01:01 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 10:01:01 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 10:04:18 health: ejected a for 5s
+== 17-stop
+2026/12/14 10:07:18 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 10:07:18 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 10:10:33 health: ejected a for 5s
+== 18-cut
+2026/12/14 10:13:35 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 10:13:35 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 10:22:00 health: ejected a for 5s
+== 19-stop
+2026/12/14 10:25:00 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 10:25:00 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 10:28:14 health: ejected a for 5s
+== 20-cut
+2026/12/14 10:31:15 wpcp: 2 workers, limit 4, scorer leastinflight
+2026/12/14 10:31:15 wpcp: proxy 0.0.0.0:8080, admin 0.0.0.0:9090
+2026/12/14 10:37:07 health: ejected a for 5s

@@ -13,8 +13,7 @@ func row(metric string, ts int64, ms float64, scenario, status string) string {
 	return fmt.Sprintf("%s,%d,%f,,,,true,,POST,u,HTTP/1.1,%s,,%s,,,u,,\n", metric, ts, ms, scenario, status)
 }
 
-// k6CSV builds 10 requests per second from second 100 to 110, okAt(sec) of them with status 200.
-// A fault request sits at second 103.
+// k6CSV builds 10 requests a second from second 100 to 110, okAt(sec) of them 200, and a fault at 103.
 func k6CSV(okAt func(sec int64) int) string {
 	var b strings.Builder
 	b.WriteString(header)
@@ -128,5 +127,39 @@ func TestParseTimeFormats(t *testing.T) {
 	}
 	if _, err := parseTime("yesterday"); err == nil {
 		t.Error("parseTime accepted a non-time")
+	}
+}
+
+func taggedRow(metric string, ts int64, ms float64, status, tags string) string {
+	return fmt.Sprintf("%s,%d,%f,,,,true,,POST,u,HTTP/1.1,load,,%s,,,u,%s,\n", metric, ts, ms, status, tags)
+}
+
+func TestAroundFault(t *testing.T) {
+	csv := header +
+		taggedRow("http_req_duration", 101, 100, "503", "class=prefill") +
+		taggedRow("failed", 101, 1, "", "class=prefill&reason=queue_full") +
+		taggedRow("http_req_duration", 102, 100, "200", "class=decode") +
+		taggedRow("http_req_duration", 104, 2000, "502", "class=prefill") + // from 102
+		taggedRow("failed", 104, 1, "", "class=prefill&reason=status_502") +
+		taggedRow("http_req_duration", 105, 4000, "200", "class=decode") + // from 101
+		taggedRow("http_req_duration", 106, 500, "503", "class=prefill") + // from 105.5
+		taggedRow("failed", 106, 1, "", "class=prefill&reason=failover_budget") +
+		row("http_req_duration", 103, 2, "fault", "0")
+	r, err := parse(strings.NewReader(csv), time.Minute, "fault")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := aroundFault(r)
+	if a.before != 2 || a.beforeNot200 != 1 {
+		t.Errorf("before: %d requests, %d not 200; want 2, 1", a.before, a.beforeNot200)
+	}
+	if len(a.inFlight) != 2 || a.inFlight[0].class != "decode" || a.inFlight[1].status != "502" {
+		t.Errorf("in flight: %+v; want the decode from 101, then the prefill from 102", a.inFlight)
+	}
+	if got := counts(a.afterByStatus); got != "502=1 503=1" {
+		t.Errorf("after by status: %s", got)
+	}
+	if got := counts(a.afterByReason); got != "failover_budget=1 status_502=1" {
+		t.Errorf("after by reason: %s", got)
 	}
 }

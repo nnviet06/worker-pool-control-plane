@@ -1,0 +1,55 @@
+== 1-stop
+fault at:          10.3094273s
+pre-fault goodput: 6.0/s
+success rate:      100.0% (180/180)
+recovery:          0s
+before the fault:  58 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  -        status 200       0.4s total,    0.1s in at the fault
+after it, not 200: by status none, by reason none
+== 2-cut
+fault at:          11.2667165s
+pre-fault goodput: 6.0/s
+success rate:      100.0% (181/181)
+recovery:          733.2835ms
+before the fault:  64 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  -        status 200       0.2s total,    0.1s in at the fault
+after it, not 200: by status none, by reason none
+== 3-stop
+fault at:          10.4543851s
+pre-fault goodput: 6.0/s
+success rate:      100.0% (180/180)
+recovery:          0s
+before the fault:  59 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  -        status 200       0.2s total,    0.1s in at the fault
+after it, not 200: by status none, by reason none
+== 4-cut
+fault at:          10.6059701s
+pre-fault goodput: 6.0/s
+success rate:      100.0% (181/181)
+recovery:          1.3940299s
+before the fault:  64 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  -        status 200       0.2s total,    0.0s in at the fault
+after it, not 200: by status none, by reason none
+== 5-stop
+fault at:          9.8445621s
+pre-fault goodput: 6.0/s
+success rate:      100.0% (181/181)
+recovery:          0s
+before the fault:  59 requests, 0 not 200
+in flight at it:   1 requests, 1 returned 200
+  -        status 200       0.2s total,    0.2s in at the fault
+after it, not 200: by status none, by reason none
+== 6-cut
+fault at:          11.0128476s
+pre-fault goodput: 6.0/s
+success rate:      100.0% (181/181)
+recovery:          1.9871524s
+before the fault:  63 requests, 0 not 200
+in flight at it:   2 requests, 2 returned 200
+  -        status 200       0.2s total,    0.2s in at the fault
+  -        status 200       2.0s total,    0.0s in at the fault
+after it, not 200: by status none, by reason none

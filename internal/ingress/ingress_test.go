@@ -268,8 +268,7 @@ func TestEjectionCancelsAttemptAndFailsOver(t *testing.T) {
 	}
 }
 
-// TestBudgetFloorCoversOneWorkerDeath stops worker a with both slots busy, then lets two new
-// requests land on it before it is ejected: EjectAfter + cap - 1 failovers wait at once.
+// TestBudgetFloorCoversOneWorkerDeath has a stopped worker send EjectAfter + cap - 1 failovers.
 func TestBudgetFloorCoversOneWorkerDeath(t *testing.T) {
 	const ejectAfter, cap = 3, 2
 	for _, tc := range []struct{ floor, rejected int }{{2, 2}, {3, 1}, {ejectAfter + cap - 1, 0}} {

@@ -1,5 +1,5 @@
-// Package health decides which workers are live: it probes each worker on an interval, counts
-// consecutive failures from probes and real requests, and ejects a worker after too many.
+// Package health decides which workers are live.
+// It probes workers, counts consecutive probe and request failures, and ejects after too many.
 package health
 
 import (

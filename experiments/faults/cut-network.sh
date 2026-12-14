@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Cuts one worker container off the network after a delay: netem drops every packet it sends, so
-# requests to it hang instead of failing. tc runs in the worker's network namespace from a helper
-# container, so the worker needs neither tc nor NET_ADMIN. Lasts until the worker container stops.
+# Cuts one worker container off the network after a delay, until it stops; requests to it hang.
+# With BUSY=<worker-id> it also waits, after the delay, until that worker holds a request.
 # Prints the time the cut was sent (pass it to recovery -fault-at) and the time it was in place.
 #
 #   experiments/faults/cut-network.sh fakeworker-a 10
@@ -25,7 +24,12 @@ if [ "$networks" != 1 ]; then
 fi
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-docker build -q --target netem -t wpcp-netem -f "$root/deploy/compose/Dockerfile" "$root" > /dev/null
+# Built only when missing, so a measured run does not build; rebuild by removing the image.
+if ! docker image inspect wpcp-netem > /dev/null 2>&1; then
+  docker build -q --target netem -t wpcp-netem -f "$root/deploy/compose/Dockerfile" "$root" \
+    > /dev/null
+fi
+# The helper shares the worker's network namespace, so the worker needs no tc or NET_ADMIN.
 # Started before the delay, so the cut costs one docker exec instead of a container start.
 docker run -d --rm --name "$helper" --network "container:$container" --cap-add NET_ADMIN \
   wpcp-netem sleep infinity > /dev/null
@@ -33,6 +37,7 @@ trap 'docker rm -f "$helper" > /dev/null' EXIT
 docker exec "$helper" ip link show eth0 > /dev/null
 
 sleep "$delay"
+[ -z "${BUSY:-}" ] || "$(dirname "$0")/wait-busy.sh" "$BUSY"
 sent=$(now)
 docker exec "$helper" tc qdisc add dev eth0 root netem loss 100%
 done_at=$(now)
