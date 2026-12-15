@@ -1,22 +1,30 @@
 // Package limiter holds the admission limit: how many requests may be in flight across the pool.
 package limiter
 
-import "time"
+import (
+	"sync/atomic"
+	"time"
+)
 
-// Static is a fixed limit; wpcp sets it to the sum of the worker caps.
+// Static is a limit set from outside; wpcp sets it to the sum of the worker caps.
 type Static struct {
-	limit int
+	limit atomic.Int64
 }
 
-// NewStatic returns a limiter fixed at limit, raised to 1 if lower.
+// NewStatic returns a limiter at limit, raised to 1 if lower.
 func NewStatic(limit int) *Static {
-	return &Static{limit: max(limit, 1)}
+	s := &Static{}
+	s.SetLimit(limit)
+	return s
 }
 
 // Limit returns the current limit.
-func (s *Static) Limit() int { return s.limit }
+func (s *Static) Limit() int { return int(s.limit.Load()) }
 
-// Observe ignores the sample; a static limit never changes.
+// SetLimit replaces the limit, raised to 1 if lower.
+func (s *Static) SetLimit(limit int) { s.limit.Store(int64(max(limit, 1))) }
+
+// Observe ignores the sample; a static limit moves only by SetLimit.
 func (s *Static) Observe(time.Time, string, time.Duration, int) {}
 
 // Effective clamps limit to [live workers, sum of their caps], or returns 0 with no live worker.

@@ -29,3 +29,15 @@ func TestEffective(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticSetLimit(t *testing.T) {
+	s := NewStatic(4)
+	s.SetLimit(6)
+	if got := s.Limit(); got != 6 {
+		t.Fatalf("Limit() after SetLimit(6) = %d", got)
+	}
+	s.SetLimit(0)
+	if got := s.Limit(); got != 1 {
+		t.Fatalf("Limit() after SetLimit(0) = %d, want 1", got)
+	}
+}

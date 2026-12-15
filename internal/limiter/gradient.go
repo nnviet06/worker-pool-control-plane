@@ -20,6 +20,7 @@ type GradientConfig struct {
 }
 
 // Change describes a change of the whole-number limit and the sample that caused it.
+// A change made by SetBounds has no sample: Class is empty.
 type Change struct {
 	From, To      int
 	Class         string
@@ -86,6 +87,24 @@ func (g *Gradient) Observe(now time.Time, class string, rtt time.Duration, queue
 
 	if to != from && g.cfg.OnChange != nil {
 		g.cfg.OnChange(Change{From: from, To: to, Class: class, RTT: rtt, Baseline: base, Gradient: grad})
+	}
+}
+
+// SetBounds moves the limit by the change of ceiling, then clamps it to the new bounds.
+func (g *Gradient) SetBounds(floor, ceiling int) {
+	floor = max(floor, 1)
+	ceiling = max(ceiling, floor)
+	g.mu.Lock()
+	// A new worker's slots count at once instead of waiting for headroom to raise the limit.
+	g.limit += float64(ceiling - g.cfg.Ceiling)
+	g.cfg.Floor, g.cfg.Ceiling = floor, ceiling
+	g.limit = min(float64(ceiling), max(float64(floor), g.limit))
+	to := int(math.Floor(g.limit))
+	from := int(g.whole.Swap(int64(to)))
+	g.mu.Unlock()
+
+	if to != from && g.cfg.OnChange != nil {
+		g.cfg.OnChange(Change{From: from, To: to})
 	}
 }
 

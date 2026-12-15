@@ -34,6 +34,10 @@ func newLimiter(name string, workers, cap int, tolerance float64, window time.Du
 
 // logLimitChange writes one line per change of the gradient limit.
 func logLimitChange(c limiter.Change) {
+	if c.Class == "" {
+		log.Printf("wpcp: limit %d -> %d, worker set changed", c.From, c.To)
+		return
+	}
 	log.Printf("wpcp: limit %d -> %d, gradient %.2f, %s rtt %v baseline %v",
 		c.From, c.To, c.Gradient, c.Class, c.RTT.Round(time.Millisecond), c.Baseline.Round(time.Millisecond))
 }

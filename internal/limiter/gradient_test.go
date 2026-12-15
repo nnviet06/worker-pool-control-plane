@@ -138,3 +138,41 @@ func TestObserveAndLimitConcurrently(t *testing.T) {
 		t.Fatalf("Limit() = %d, want within [1, 8]", got)
 	}
 }
+
+func TestSetBoundsMovesLimitWithCeiling(t *testing.T) {
+	var changes []Change
+	g := NewGradient(GradientConfig{Floor: 2, Ceiling: 4, OnChange: func(c Change) { changes = append(changes, c) }})
+	feed(g, t0, 20, 100*ms, 0)
+	feed(g, t0, 30, time.Second, 0) // slow down to the floor
+	if got := g.Limit(); got != 2 {
+		t.Fatalf("Limit() = %d, want the floor 2", got)
+	}
+	changes = nil
+	g.SetBounds(3, 6) // one worker of cap 2 added
+	if got := g.Limit(); got != 4 {
+		t.Fatalf("Limit() after adding 2 slots = %d, want 4", got)
+	}
+	g.SetBounds(2, 4) // removed again
+	if got := g.Limit(); got != 2 {
+		t.Fatalf("Limit() after removing 2 slots = %d, want 2", got)
+	}
+	g.SetBounds(1, 2) // the floor no longer holds it up
+	if got := g.Limit(); got != 1 {
+		t.Fatalf("Limit() after removing 2 more slots = %d, want 1", got)
+	}
+	if len(changes) != 3 || changes[0].From != 2 || changes[0].To != 4 || changes[0].Class != "" {
+		t.Fatalf("changes = %+v, want three with no class", changes)
+	}
+}
+
+func TestSetBoundsClamps(t *testing.T) {
+	g := NewGradient(GradientConfig{Floor: 2, Ceiling: 4})
+	g.SetBounds(5, 6) // ceiling up by 2 from 4 gives 6
+	if got := g.Limit(); got != 6 {
+		t.Fatalf("Limit() = %d, want 6", got)
+	}
+	g.SetBounds(0, 0) // empty pool
+	if got := g.Limit(); got != 1 {
+		t.Fatalf("Limit() with an empty pool = %d, want 1", got)
+	}
+}
