@@ -16,7 +16,6 @@ import (
 	"github.com/nnviet06/worker-pool-control-plane/internal/admission"
 	"github.com/nnviet06/worker-pool-control-plane/internal/health"
 	"github.com/nnviet06/worker-pool-control-plane/internal/ingress"
-	"github.com/nnviet06/worker-pool-control-plane/internal/limiter"
 	"github.com/nnviet06/worker-pool-control-plane/internal/picker"
 	"github.com/nnviet06/worker-pool-control-plane/internal/pool"
 	"github.com/nnviet06/worker-pool-control-plane/internal/queue"
@@ -41,6 +40,9 @@ type config struct {
 	scorerName     string
 	slowdownPath   string
 	scorer         picker.Scorer
+	limiterName    string
+	limitTolerance float64
+	limitWindow    time.Duration
 }
 
 func main() {
@@ -68,6 +70,9 @@ func main() {
 	flag.Float64Var(&cfg.budgetFraction, "failover-budget-fraction", 0.1, "second attempts allowed as a fraction of requests in flight")
 	flag.StringVar(&cfg.scorerName, "scorer", "leastinflight", "placement scorer: leastinflight or contention")
 	flag.StringVar(&cfg.slowdownPath, "slowdown", "", "slowdown table file for the contention scorer")
+	flag.StringVar(&cfg.limiterName, "limiter", "static", "admission limiter: static or gradient")
+	flag.Float64Var(&cfg.limitTolerance, "limit-tolerance", 1.5, "gradient limiter: rtt over baseline read as slowdown")
+	flag.DurationVar(&cfg.limitWindow, "limit-window", 2*time.Minute, "gradient limiter: baseline bucket length, the baseline spans one to two")
 	flag.Parse()
 	cfg.ingress.SendFloor = cfg.queue.SendFloor
 	if len(cfg.workers) == 0 {
@@ -112,10 +117,13 @@ func run(cfg config) error {
 	}
 	go checker.Run(ctx)
 	p := pool.New(workers...)
-	lim := limiter.NewStatic(len(workers) * cfg.cap)
+	lim, err := newLimiter(cfg.limiterName, len(workers), cfg.cap, cfg.limitTolerance, cfg.limitWindow)
+	if err != nil {
+		return err
+	}
 	ctrl := admission.New(p, picker.New(p, cfg.scorer), lim, cfg.queue, time.Now)
 	go ctrl.Run(ctx, cfg.sweep)
-	log.Printf("wpcp: %d workers, limit %d, scorer %s", len(workers), lim.Limit(), cfg.scorerName)
+	log.Printf("wpcp: %d workers, limiter %s, limit %d, scorer %s", len(workers), cfg.limiterName, lim.Limit(), cfg.scorerName)
 
 	proxyMux := http.NewServeMux()
 	budget := health.NewBudget(cfg.budgetFloor, cfg.budgetFraction, ctrl.InFlight)
@@ -133,7 +141,6 @@ func run(cfg config) error {
 	}
 	log.Printf("wpcp: proxy %s, admin %s", cfg.listen, cfg.admin)
 
-	var err error
 	select {
 	case <-ctx.Done():
 	case err = <-errc:

@@ -89,7 +89,7 @@ func TestQueuedRequestsRunInOrderOnRelease(t *testing.T) {
 	b := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
 	cc := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
 
-	c.Release(first, "x")
+	c.Release(first, "x", 0, false)
 	got := <-b
 	if got.err != nil {
 		t.Fatal(got.err)
@@ -99,7 +99,7 @@ func TestQueuedRequestsRunInOrderOnRelease(t *testing.T) {
 		t.Fatal("second queued request ran before the first released")
 	default:
 	}
-	c.Release(got.w, "x")
+	c.Release(got.w, "x", 0, false)
 	if got := <-cc; got.err != nil {
 		t.Fatal(got.err)
 	}
@@ -117,7 +117,7 @@ func TestAcquireFrontWaitsAheadAndIgnoresCapacity(t *testing.T) {
 	}()
 	waitFor(t, func() bool { return c.Stats().Queued == 2 })
 
-	c.Release(held, "x")
+	c.Release(held, "x", 0, false)
 	got := <-front
 	if got.err != nil {
 		t.Fatal(got.err)
@@ -127,7 +127,7 @@ func TestAcquireFrontWaitsAheadAndIgnoresCapacity(t *testing.T) {
 		t.Fatal("request queued earlier ran before the failover")
 	default:
 	}
-	c.Release(got.w, "x")
+	c.Release(got.w, "x", 0, false)
 	<-back
 }
 
@@ -147,7 +147,7 @@ func TestAcquireFrontWaitsForAnotherWorker(t *testing.T) {
 	}()
 	waitFor(t, func() bool { return c.Stats().Queued == 1 })
 
-	c.Release(held, "x")
+	c.Release(held, "x", 0, false)
 	if r := <-got; r.err != nil || r.w != held {
 		t.Fatalf("got worker %v, err %v; want the other worker %s", r.w, r.err, held.ID())
 	}
@@ -179,7 +179,7 @@ func TestDeadPoolDropsQueue(t *testing.T) {
 	queued := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
 
 	a.SetLive(false)
-	c.Release(held, "x")
+	c.Release(held, "x", 0, false)
 	if got := <-queued; reason(got.err) != queue.ReasonNoWorker {
 		t.Fatalf("err = %v, want no_worker", got.err)
 	}
@@ -192,7 +192,7 @@ func TestExpiredRequestIsDropped(t *testing.T) {
 	queued := acquireAsync(t, context.Background(), c, t0.Add(time.Second))
 
 	clk.advance(2 * time.Second)
-	c.Release(held, "x")
+	c.Release(held, "x", 0, false)
 	if got := <-queued; reason(got.err) != queue.ReasonDeadline {
 		t.Fatalf("err = %v, want deadline", got.err)
 	}
@@ -211,7 +211,7 @@ func TestCancelledWaiterLeavesNoSlotBehind(t *testing.T) {
 	if got := <-queued; !errors.Is(got.err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", got.err)
 	}
-	c.Release(held, "x")
+	c.Release(held, "x", 0, false)
 	if s := c.Stats(); s.InFlight != 0 || s.Queued != 0 {
 		t.Fatalf("stats = %+v after cancel and release", s)
 	}
@@ -259,14 +259,14 @@ func TestFailoverStuckAtHeadLetsOthersPass(t *testing.T) {
 	failover := failoverAsync(t, c, a)
 	behind := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
 
-	c.Release(onA, "x")
+	c.Release(onA, "x", 0, false)
 	if got := receive(t, behind); got.err != nil || got.w != a {
 		t.Fatalf("request behind the failover got %v, %v; want worker a", got.w, got.err)
 	}
 	if q := c.Stats().Queued; q != 1 {
 		t.Fatalf("queued = %d, want the failover still waiting", q)
 	}
-	c.Release(onB, "x")
+	c.Release(onB, "x", 0, false)
 	if got := receive(t, failover); got.err != nil || got.w != b {
 		t.Fatalf("failover got %v, %v; want worker b", got.w, got.err)
 	}
@@ -277,7 +277,7 @@ func TestArrivalBehindStuckFailoverRunsAtOnce(t *testing.T) {
 	c := newController(newClock(), 2, a, b)
 	onA, _ := holdBoth(t, c, a)
 	failoverAsync(t, c, a)
-	c.Release(onA, "x")
+	c.Release(onA, "x", 0, false)
 
 	arrival := make(chan outcome, 1)
 	go func() {
@@ -320,7 +320,7 @@ func TestConcurrentAcquireNeverExceedsLimit(t *testing.T) {
 			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
 			}
 			running.Add(-1)
-			c.Release(w, "x")
+			c.Release(w, "x", 0, false)
 		})
 	}
 	wg.Wait()
@@ -329,5 +329,52 @@ func TestConcurrentAcquireNeverExceedsLimit(t *testing.T) {
 	}
 	if s := c.Stats(); s.InFlight != 0 || s.Queued != 0 {
 		t.Fatalf("stats = %+v after all releases", s)
+	}
+}
+
+// recordingLimiter is a fixed limit that records what Release feeds it.
+type recordingLimiter struct {
+	limit int
+	mu    sync.Mutex
+	seen  []observation
+}
+
+type observation struct {
+	class  string
+	rtt    time.Duration
+	queued int
+}
+
+func (l *recordingLimiter) Limit() int { return l.limit }
+
+func (l *recordingLimiter) Observe(_ time.Time, class string, rtt time.Duration, queued int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.seen = append(l.seen, observation{class, rtt, queued})
+}
+
+func TestReleaseObservesAnsweredRequestsOnly(t *testing.T) {
+	clk := newClock()
+	lim := &recordingLimiter{limit: 1}
+	p := pool.New(pool.NewWorker("a", 1))
+	c := New(p, picker.New(p, picker.LeastInFlight{}), lim, queue.Config{Capacity: 4}, clk.now)
+
+	held, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
+	c.Release(held, "x", 5*time.Millisecond, true)
+	got := <-next
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	c.Release(got.w, "x", time.Millisecond, false)
+
+	want := []observation{{"x", 5 * time.Millisecond, 1}}
+	lim.mu.Lock()
+	defer lim.mu.Unlock()
+	if len(lim.seen) != len(want) || lim.seen[0] != want[0] {
+		t.Fatalf("observed %+v, want %+v", lim.seen, want)
 	}
 }

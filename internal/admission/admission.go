@@ -16,9 +16,10 @@ import (
 	"github.com/nnviet06/worker-pool-control-plane/internal/queue"
 )
 
-// Limiter reports the current admission limit.
+// Limiter reports the current admission limit and learns from completed requests.
 type Limiter interface {
 	Limit() int
+	Observe(now time.Time, class string, rtt time.Duration, queued int)
 }
 
 // RejectError is returned when a request is not served; Reason goes to the client in X-Wpcp-Reason.
@@ -109,18 +110,21 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 			c.mu.Unlock()
 		} else if r := <-wt.ready; r.w != nil {
 			// Dispatch decided first; give back the slot it got.
-			c.Release(r.w, class)
+			c.Release(r.w, class, 0, false)
 		}
 		return nil, ctx.Err()
 	}
 }
 
-// Release frees the slot of a completed request and dispatches the next queued one.
-func (c *Controller) Release(w *pool.Worker, class pool.Class) {
+// Release frees a slot and dispatches the next queued request; with ok, rtt goes to the limiter.
+func (c *Controller) Release(w *pool.Worker, class pool.Class, rtt time.Duration, ok bool) {
 	w.Release(class)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.inFlight--
+	if ok {
+		c.limiter.Observe(c.now(), string(class), rtt, c.queue.Len())
+	}
 	c.dispatchLocked()
 }
 

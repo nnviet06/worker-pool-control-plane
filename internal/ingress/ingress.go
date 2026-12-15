@@ -37,7 +37,7 @@ var (
 type Admitter interface {
 	Acquire(ctx context.Context, class pool.Class, deadline time.Time) (*pool.Worker, error)
 	AcquireFront(ctx context.Context, class pool.Class, deadline time.Time, failed *pool.Worker) (*pool.Worker, error)
-	Release(w *pool.Worker, class pool.Class)
+	Release(w *pool.Worker, class pool.Class, rtt time.Duration, ok bool)
 }
 
 // Executor sends one attempt to one worker.
@@ -147,8 +147,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // attempt sends one try and frees the slot after; the call is cancelled if the worker is ejected.
-func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.Class, deadline time.Time, timeout time.Duration, body []byte) (*workerpb.ExecuteResponse, error) {
-	defer h.admit.Release(worker, class)
+func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.Class, deadline time.Time, timeout time.Duration, body []byte) (resp *workerpb.ExecuteResponse, err error) {
+	var rtt time.Duration
+	// Only an answered call has a whole rtt; a cut one would read as fast service.
+	defer func() { h.admit.Release(worker, class, rtt, err == nil) }()
 	exec, ok := h.workers[worker.ID()]
 	if !ok {
 		return nil, errNoClient
@@ -165,7 +167,9 @@ func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.C
 		}
 	}()
 
-	resp, err := exec.Execute(actx, string(class), deadline, timeout, body)
+	sent := time.Now()
+	resp, err = exec.Execute(actx, string(class), deadline, timeout, body)
+	rtt = time.Since(sent)
 	switch {
 	case err == nil:
 		h.health.ReportSuccess(worker.ID())
