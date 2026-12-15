@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,18 +26,19 @@ import (
 type fakeExec struct {
 	fn func(ctx context.Context, call int) (*workerpb.ExecuteResponse, error)
 
-	mu      sync.Mutex
-	calls   int
-	class   string
-	attempt time.Duration
-	payload []byte
+	mu       sync.Mutex
+	calls    int
+	class    string
+	deadline time.Time
+	attempt  time.Duration
+	payload  []byte
 }
 
-func (f *fakeExec) Execute(ctx context.Context, class string, _ time.Time, attempt time.Duration, payload []byte) (*workerpb.ExecuteResponse, error) {
+func (f *fakeExec) Execute(ctx context.Context, class string, deadline time.Time, attempt time.Duration, payload []byte) (*workerpb.ExecuteResponse, error) {
 	f.mu.Lock()
 	f.calls++
 	call := f.calls
-	f.class, f.attempt, f.payload = class, attempt, payload
+	f.class, f.deadline, f.attempt, f.payload = class, deadline, attempt, payload
 	f.mu.Unlock()
 	return f.fn(ctx, call)
 }
@@ -91,6 +93,11 @@ type env struct {
 
 // setup builds one worker with cap 1 per exec, named a, b, ...
 func setup(execs ...*fakeExec) *env {
+	return setupWith(cfg, execs...)
+}
+
+// setupWith is setup with handler config c.
+func setupWith(c Config, execs ...*fakeExec) *env {
 	e := &env{health: &fakeHealth{}, budget: &fakeBudget{room: 1}}
 	byID := make(map[string]Executor, len(execs))
 	for i, exec := range execs {
@@ -101,7 +108,7 @@ func setup(execs ...*fakeExec) *env {
 	p := pool.New(e.workers...)
 	e.ctrl = admission.New(p, picker.New(p, picker.LeastInFlight{}), limiter.NewStatic(len(execs)),
 		queue.Config{Capacity: 1}, time.Now)
-	e.h = New(cfg, e.ctrl, byID, e.health, e.budget)
+	e.h = New(c, e.ctrl, byID, e.health, e.budget)
 	return e
 }
 
@@ -138,6 +145,76 @@ func TestDefaultsWithoutHeaders(t *testing.T) {
 	serve(setup(exec).h, "", nil)
 	if exec.class != string(pool.DefaultClass) || exec.attempt != cfg.AttemptTimeout {
 		t.Fatalf("worker got class %q, attempt %v", exec.class, exec.attempt)
+	}
+}
+
+func TestClassDefaults(t *testing.T) {
+	c := cfg
+	c.Classes = map[pool.Class]Timeouts{
+		"prefill": {Deadline: 21 * time.Second, AttemptTimeout: 20 * time.Second},
+		"decode":  {Deadline: 39 * time.Second},
+	}
+	for _, tc := range []struct {
+		class             string
+		deadline, attempt time.Duration
+	}{
+		{"prefill", 21 * time.Second, 20 * time.Second},
+		{"decode", 39 * time.Second, cfg.AttemptTimeout},
+		{"other", cfg.Deadline, cfg.AttemptTimeout},
+	} {
+		exec := answer(ok)
+		sent := time.Now()
+		serve(setupWith(c, exec).h, "", map[string]string{headerClass: tc.class})
+		if budget := exec.deadline.Sub(sent); budget < tc.deadline-time.Second || budget > tc.deadline {
+			t.Errorf("%s: deadline %v after arrival, want %v", tc.class, budget, tc.deadline)
+		}
+		if exec.attempt != tc.attempt {
+			t.Errorf("%s: attempt %v, want %v", tc.class, exec.attempt, tc.attempt)
+		}
+	}
+}
+
+func TestHeadersOverrideClassDefaults(t *testing.T) {
+	c := cfg
+	c.Classes = map[pool.Class]Timeouts{"prefill": {Deadline: 21 * time.Second, AttemptTimeout: 20 * time.Second}}
+	exec := answer(ok)
+	serve(setupWith(c, exec).h, "", map[string]string{headerClass: "prefill", headerDeadline: "900", headerAttemptTimeout: "800"})
+	if exec.attempt != 800*time.Millisecond || time.Until(exec.deadline) > 900*time.Millisecond {
+		t.Fatalf("attempt %v, deadline in %v", exec.attempt, time.Until(exec.deadline))
+	}
+}
+
+func TestDefaultAttemptPastClientDeadline(t *testing.T) {
+	exec := answer(ok)
+	rec := serve(setup(exec).h, "", map[string]string{headerDeadline: "1000"})
+	if rec.Code != http.StatusOK || exec.attempt != cfg.AttemptTimeout {
+		t.Fatalf("status %d, attempt %v, want 200 and the default %v", rec.Code, exec.attempt, cfg.AttemptTimeout)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	s := time.Second
+	valid := Config{Deadline: 5 * s, AttemptTimeout: 3 * s, SendFloor: 50 * time.Millisecond,
+		Classes: map[pool.Class]Timeouts{"prefill": {21 * s, 20 * s}, "decode": {Deadline: 39 * s}}}
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid config: %v", err)
+	}
+	for name, change := range map[string]func(c *Config){
+		"global attempt at deadline":   func(c *Config) { c.AttemptTimeout = c.Deadline },
+		"global deadline not positive": func(c *Config) { c.Deadline = 0 },
+		"class attempt above deadline": func(c *Config) { c.Classes["prefill"] = Timeouts{21 * s, 22 * s} },
+		"class deadline under global attempt": func(c *Config) {
+			c.Classes["decode"] = Timeouts{Deadline: 2 * s}
+		},
+		"class attempt negative": func(c *Config) { c.Classes["prefill"] = Timeouts{21 * s, -s} },
+		"deadline at send floor": func(c *Config) { c.SendFloor = 21 * s },
+	} {
+		c := valid
+		c.Classes = maps.Clone(valid.Classes)
+		change(&c)
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
 
