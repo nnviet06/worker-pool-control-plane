@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,13 +34,14 @@ func (*fakeClient) Probe(context.Context) error { return nil }
 func (f *fakeClient) Close() error              { f.closed.Store(true); return nil }
 
 type setEnv struct {
-	set     *workerSet
-	pool    *pool.Pool
-	ctrl    *admission.Controller
-	mu      sync.Mutex
-	dialed  []*fakeClient
-	workers int // last bounds
-	slots   int
+	set       *workerSet
+	pool      *pool.Pool
+	ctrl      *admission.Controller
+	mu        sync.Mutex
+	dialed    []*fakeClient
+	forgotten []string
+	workers   int // last bounds
+	slots     int
 }
 
 func newSetEnv(t *testing.T) *setEnv {
@@ -59,7 +61,8 @@ func newSetEnv(t *testing.T) *setEnv {
 		return c, nil
 	}
 	bounds := func(workers, slots int) { e.workers, e.slots = workers, slots }
-	e.set = newWorkerSet(ctx, 2, dial, e.pool, checker, e.ctrl, bounds)
+	forget := func(id string) { e.mu.Lock(); e.forgotten = append(e.forgotten, id); e.mu.Unlock() }
+	e.set = newWorkerSet(ctx, 2, dial, e.pool, checker, e.ctrl, bounds, forget)
 	return e
 }
 
@@ -121,6 +124,9 @@ func TestApplyDrainsRemovedWorker(t *testing.T) {
 	e.set.Apply([]discovery.Endpoint{ep("b", "addr-b")})
 	if e.workers != 1 || e.slots != 2 {
 		t.Fatalf("bounds = %d workers, %d slots; want 1, 2", e.workers, e.slots)
+	}
+	if !slices.Equal(e.forgotten, []string{"a"}) {
+		t.Fatalf("forgotten = %v, want the metrics of a dropped", e.forgotten)
 	}
 	if !a.Snapshot().Live {
 		t.Fatal("removed worker stopped being live: its running request would be cancelled")

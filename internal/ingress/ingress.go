@@ -28,8 +28,10 @@ const (
 	headerDeadline       = "X-Wpcp-Deadline-Ms"
 	headerAttemptTimeout = "X-Wpcp-Attempt-Timeout-Ms"
 	headerSafeToFailover = "X-Wpcp-Safe-To-Failover"
-	headerReason         = "X-Wpcp-Reason"
 )
+
+// HeaderReason carries the queue.Reason of a 503 rejection.
+const HeaderReason = "X-Wpcp-Reason"
 
 var (
 	errEjected  = errors.New("ingress: worker ejected during the attempt")
@@ -277,7 +279,7 @@ func writeRejection(w http.ResponseWriter, err error) {
 		http.Error(w, "admission failed", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set(headerReason, string(reason))
+	w.Header().Set(HeaderReason, string(reason))
 	w.WriteHeader(http.StatusServiceUnavailable)
 }
 

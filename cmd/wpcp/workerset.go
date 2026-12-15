@@ -33,6 +33,7 @@ type workerSet struct {
 	checker *health.Checker
 	ctrl    *admission.Controller
 	bounds  func(workers, slots int)
+	forget  func(id string) // drops a removed worker's metrics
 
 	mu      sync.RWMutex
 	members map[string]member
@@ -40,9 +41,9 @@ type workerSet struct {
 }
 
 func newWorkerSet(ctx context.Context, cap int, dial func(string) (client, error), p *pool.Pool,
-	checker *health.Checker, ctrl *admission.Controller, bounds func(workers, slots int)) *workerSet {
+	checker *health.Checker, ctrl *admission.Controller, bounds func(workers, slots int), forget func(id string)) *workerSet {
 	return &workerSet{
-		ctx: ctx, cap: cap, dial: dial, pool: p, checker: checker, ctrl: ctrl, bounds: bounds,
+		ctx: ctx, cap: cap, dial: dial, pool: p, checker: checker, ctrl: ctrl, bounds: bounds, forget: forget,
 		members: make(map[string]member), clients: make(map[*pool.Worker]client),
 	}
 }
@@ -88,6 +89,7 @@ func (s *workerSet) addLocked(e discovery.Endpoint) {
 func (s *workerSet) removeLocked(id string, m member) {
 	// Health goes first: once it forgets m.w, nothing can eject it and cancel what drains.
 	s.checker.Remove(m.w)
+	s.forget(id) // after health, so no ejection of m.w can count again
 	s.ctrl.Remove(id)
 	delete(s.members, id)
 	log.Printf("wpcp: worker %s at %s removed", id, m.addr)
