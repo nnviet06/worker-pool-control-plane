@@ -39,8 +39,83 @@ func setup() (*Checker, *pool.Worker, *prober, *clock) {
 	clk := newClock()
 	c := NewChecker(cfg, clk.now)
 	w, p := pool.NewWorker("a", 2), &prober{}
-	c.Add(w, p)
+	c.Add(context.Background(), w, p)
 	return c, w, p, clk
+}
+
+// targetOf returns the target tracking w.
+func targetOf(c *Checker, w *pool.Worker) *target {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.targets[w.ID()]
+}
+
+func TestPendingWorkerAdmittedByFirstGoodProbe(t *testing.T) {
+	c := NewChecker(cfg, newClock().now)
+	w, p := pool.NewPendingWorker("a", 2), &prober{}
+	p.down.Store(true)
+	c.Add(context.Background(), w, p)
+	c.probeAll(context.Background())
+	if live(w) {
+		t.Fatal("pending worker admitted on a failed probe")
+	}
+	p.down.Store(false)
+	c.probeAll(context.Background())
+	if !live(w) {
+		t.Fatal("pending worker not admitted on a good probe")
+	}
+}
+
+func TestAddProbesPendingWorkerAtOnce(t *testing.T) {
+	c := NewChecker(cfg, newClock().now)
+	w := pool.NewPendingWorker("a", 2)
+	c.Add(context.Background(), w, &prober{})
+	for deadline := time.Now().Add(time.Second); !live(w); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("pending worker not admitted without a tick")
+		}
+	}
+}
+
+func TestRemovedWorkerIsNeverEjected(t *testing.T) {
+	c, w, p, _ := setup()
+	tg := targetOf(c, w)
+	c.Remove(w)
+	for range 3 {
+		c.ReportFailure("a")
+	}
+	p.down.Store(true)
+	for range 3 {
+		c.probeOne(context.Background(), tg) // a probe that started before Remove
+	}
+	if !live(w) {
+		t.Fatal("removed worker ejected")
+	}
+}
+
+func TestLateProbeDoesNotAdmitRemovedWorker(t *testing.T) {
+	c := NewChecker(cfg, newClock().now)
+	w, p := pool.NewPendingWorker("a", 2), &prober{}
+	p.down.Store(true)
+	c.Add(context.Background(), w, p)
+	tg := targetOf(c, w)
+	c.Remove(w)
+	p.down.Store(false)
+	c.probeOne(context.Background(), tg)
+	if live(w) {
+		t.Fatal("removed worker admitted by a late probe")
+	}
+}
+
+func TestRemoveKeepsReplacement(t *testing.T) {
+	c := NewChecker(cfg, newClock().now)
+	old, repl := pool.NewWorker("a", 2), pool.NewWorker("a", 2)
+	c.Add(context.Background(), old, &prober{})
+	c.Add(context.Background(), repl, &prober{})
+	c.Remove(old)
+	if targetOf(c, repl) == nil {
+		t.Fatal("removing the old worker dropped its replacement")
+	}
 }
 
 func live(w *pool.Worker) bool { return w.Snapshot().Live }

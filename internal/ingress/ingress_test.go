@@ -354,8 +354,8 @@ func TestBudgetFloorCoversOneWorkerDeath(t *testing.T) {
 		ctrl := admission.New(p, picker.New(p, picker.LeastInFlight{}), limiter.NewStatic(2*cap),
 			queue.Config{Capacity: 8}, time.Now)
 		checker := health.NewChecker(health.Config{EjectAfter: ejectAfter, EjectFor: time.Minute, EjectMax: time.Minute}, time.Now)
-		checker.Add(a, nil)
-		checker.Add(b, nil)
+		checker.Add(context.Background(), a, nil)
+		checker.Add(context.Background(), b, nil)
 
 		// a fails its first cap calls on stopA1, the rest on stopA2; b holds every call until freeB.
 		stopA1, stopA2, freeB := make(chan struct{}), make(chan struct{}), make(chan struct{})

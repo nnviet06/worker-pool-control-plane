@@ -129,3 +129,121 @@ func TestConcurrentReserveReleaseWithLivenessChanges(t *testing.T) {
 		t.Fatalf("in flight after all releases = %d", s.InFlight)
 	}
 }
+
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+func TestPendingWorkerTakesNoRequests(t *testing.T) {
+	w := NewPendingWorker("a", 1)
+	if w.Reserve("x") || !closed(w.Down()) {
+		t.Fatal("pending worker is live")
+	}
+	w.SetLive(true)
+	if !w.Reserve("x") {
+		t.Fatal("reserve failed after the worker went live")
+	}
+}
+
+func TestRetireStopsReserve(t *testing.T) {
+	w := NewWorker("a", 2)
+	w.Reserve("x")
+	if n := w.Retire(); n != 1 {
+		t.Fatalf("Retire() = %d, want 1", n)
+	}
+	if w.Reserve("x") {
+		t.Fatal("reserve on a retired worker succeeded")
+	}
+	if n := w.Retire(); n != 0 {
+		t.Fatalf("second Retire() = %d, want 0", n)
+	}
+}
+
+func TestIdleClosesAtRetireWhenEmpty(t *testing.T) {
+	w := NewWorker("a", 2)
+	if closed(w.Idle()) {
+		t.Fatal("idle closed before retire")
+	}
+	w.Retire()
+	if !closed(w.Idle()) {
+		t.Fatal("idle not closed at retire with nothing in flight")
+	}
+}
+
+func TestIdleClosesAtLastRelease(t *testing.T) {
+	w := NewWorker("a", 2)
+	w.Reserve("x")
+	w.Reserve("y")
+	if w.Release("x") {
+		t.Fatal("release before retire reported retired")
+	}
+	w.Reserve("x")
+	w.Retire()
+	if !w.Release("x") || closed(w.Idle()) {
+		t.Fatal("idle closed with a slot still reserved")
+	}
+	if !w.Release("y") || !closed(w.Idle()) {
+		t.Fatal("idle not closed at the last release")
+	}
+}
+
+func TestAddAndRemove(t *testing.T) {
+	a, b := NewWorker("a", 2), NewWorker("b", 2)
+	p := New(a)
+	p.Add(b)
+	before := p.Workers()
+	if got := p.Remove("a"); got != a {
+		t.Fatalf("Remove(a) = %v", got)
+	}
+	if got := p.Remove("a"); got != nil {
+		t.Fatalf("second Remove(a) = %v, want nil", got)
+	}
+	if ws := p.Workers(); len(ws) != 1 || ws[0] != b {
+		t.Fatalf("workers after remove = %v", ws)
+	}
+	if len(before) != 2 || before[0] != a || before[1] != b {
+		t.Fatalf("a list read before Remove changed: %v", before)
+	}
+}
+
+func TestAddTwicePanics(t *testing.T) {
+	p := New(NewWorker("a", 1))
+	defer func() {
+		if recover() == nil {
+			t.Fatal("adding an ID twice did not panic")
+		}
+	}()
+	p.Add(NewWorker("a", 1))
+}
+
+func TestConcurrentAddRemove(t *testing.T) {
+	p := New(NewWorker("base", 1))
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			id := string(rune('a' + i))
+			for range 200 {
+				p.Add(NewWorker(id, 1))
+				if p.Remove(id) == nil {
+					t.Errorf("worker %s missing", id)
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		for range 1000 {
+			if n, _ := p.Live(); n < 1 {
+				t.Errorf("live workers = %d, base worker lost", n)
+			}
+		}
+	})
+	wg.Wait()
+	if ws := p.Workers(); len(ws) != 1 || ws[0].ID() != "base" {
+		t.Fatalf("workers after all removals = %v", ws)
+	}
+}

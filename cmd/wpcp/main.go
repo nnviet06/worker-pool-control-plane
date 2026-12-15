@@ -118,8 +118,8 @@ func run(cfg config) error {
 			return err
 		}
 		defer c.Close()
-		worker := pool.NewWorker(w.id, cfg.cap)
-		checker.Add(worker, c)
+		worker := pool.NewPendingWorker(w.id, cfg.cap)
+		checker.Add(ctx, worker, c)
 		clients[w.id] = c
 		workers = append(workers, worker)
 	}
