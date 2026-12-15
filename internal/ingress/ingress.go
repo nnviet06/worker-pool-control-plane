@@ -48,10 +48,15 @@ type Executor interface {
 	Execute(ctx context.Context, class string, deadline time.Time, attemptTimeout time.Duration, payload []byte) (*workerpb.ExecuteResponse, error)
 }
 
+// Executors finds the client of a worker, which stays while the worker drains.
+type Executors interface {
+	Executor(w *pool.Worker) (Executor, bool)
+}
+
 // Health receives the outcome of real requests, so transport errors count toward ejection.
 type Health interface {
-	ReportFailure(id string)
-	ReportSuccess(id string)
+	ReportFailure(w *pool.Worker)
+	ReportSuccess(w *pool.Worker)
 }
 
 // Budget is the retry budget for failover.
@@ -115,13 +120,13 @@ func (c Config) Validate() error {
 type Handler struct {
 	cfg     Config
 	admit   Admitter
-	workers map[string]Executor
+	workers Executors
 	health  Health
 	budget  Budget
 }
 
-// New returns a handler. workers maps a pool worker's ID to its client.
-func New(cfg Config, a Admitter, workers map[string]Executor, h Health, b Budget) *Handler {
+// New returns a handler. workers finds each pool worker's client.
+func New(cfg Config, a Admitter, workers Executors, h Health, b Budget) *Handler {
 	return &Handler{cfg: cfg, admit: a, workers: workers, health: h, budget: b}
 }
 
@@ -199,7 +204,7 @@ func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.C
 	var rtt time.Duration
 	// Only an answered call has a whole rtt; a cut one would read as fast service.
 	defer func() { h.admit.Release(worker, class, rtt, err == nil) }()
-	exec, ok := h.workers[worker.ID()]
+	exec, ok := h.workers.Executor(worker)
 	if !ok {
 		return nil, errNoClient
 	}
@@ -220,11 +225,11 @@ func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.C
 	rtt = time.Since(sent)
 	switch {
 	case err == nil:
-		h.health.ReportSuccess(worker.ID())
+		h.health.ReportSuccess(worker)
 	case errors.Is(context.Cause(actx), errEjected):
 		return nil, errEjected
 	case status.Code(err) == codes.Unavailable:
-		h.health.ReportFailure(worker.ID())
+		h.health.ReportFailure(worker)
 	}
 	return resp, err
 }

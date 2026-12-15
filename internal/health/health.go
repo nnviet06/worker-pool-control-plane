@@ -68,11 +68,30 @@ func NewChecker(cfg Config, now func() time.Time) *Checker {
 	return &Checker{cfg: cfg, now: now, targets: make(map[string]*target)}
 }
 
-// Add starts tracking w, probed through p.
-func (c *Checker) Add(w *pool.Worker, p Prober) {
+// Add starts tracking w, probed through p; a worker not live yet is probed at once.
+func (c *Checker) Add(ctx context.Context, w *pool.Worker, p Prober) {
+	t := &target{worker: w, probe: p}
+	pending := !w.Snapshot().Live
+	if pending {
+		// A pending worker is one whose ejection is over, so the first good probe admits it.
+		t.ejectedUntil = c.now()
+	}
+	c.mu.Lock()
+	c.targets[w.ID()] = t
+	c.mu.Unlock()
+	if pending {
+		// It may run alongside a tick's probe of w; each result is a real observation of w.
+		go c.probeOne(ctx, t)
+	}
+}
+
+// Remove stops tracking w; results that arrive for it afterwards are ignored.
+func (c *Checker) Remove(w *pool.Worker) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.targets[w.ID()] = &target{worker: w, probe: p}
+	if c.targetLocked(w) != nil {
+		delete(c.targets, w.ID())
+	}
 }
 
 // Run probes every worker each interval until ctx ends.
@@ -89,22 +108,30 @@ func (c *Checker) Run(ctx context.Context) {
 	}
 }
 
-// ReportFailure records a transport error on a real request to worker id.
-func (c *Checker) ReportFailure(id string) {
+// ReportFailure records a transport error on a real request to w; ignored once w is removed.
+func (c *Checker) ReportFailure(w *pool.Worker) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t, ok := c.targets[id]; ok {
+	if t := c.targetLocked(w); t != nil {
 		c.failLocked(t, &t.requestFailures)
 	}
 }
 
-// ReportSuccess records a completed request to worker id. Only a probe re-admits a worker.
-func (c *Checker) ReportSuccess(id string) {
+// ReportSuccess records a completed request to w. Only a probe re-admits a worker.
+func (c *Checker) ReportSuccess(w *pool.Worker) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t, ok := c.targets[id]; ok {
+	if t := c.targetLocked(w); t != nil {
 		t.requestFailures = 0
 	}
+}
+
+// targetLocked returns the target tracking w, or nil, even when a replacement holds w's ID.
+func (c *Checker) targetLocked(w *pool.Worker) *target {
+	if t, ok := c.targets[w.ID()]; ok && t.worker == w {
+		return t
+	}
+	return nil
 }
 
 // probeAll probes every worker in parallel, so one hung worker delays no other past ProbeTimeout.
@@ -118,20 +145,26 @@ func (c *Checker) probeAll(ctx context.Context) {
 
 	var wg sync.WaitGroup
 	for _, t := range targets {
-		wg.Go(func() {
-			pctx, cancel := context.WithTimeout(ctx, c.cfg.ProbeTimeout)
-			err := t.probe.Probe(pctx)
-			cancel()
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			if err != nil {
-				c.failLocked(t, &t.probeFailures)
-			} else {
-				c.probeSucceededLocked(t)
-			}
-		})
+		wg.Go(func() { c.probeOne(ctx, t) })
 	}
 	wg.Wait()
+}
+
+// probeOne probes t once and records the result, unless t was removed or replaced meanwhile.
+func (c *Checker) probeOne(ctx context.Context, t *target) {
+	pctx, cancel := context.WithTimeout(ctx, c.cfg.ProbeTimeout)
+	err := t.probe.Probe(pctx)
+	cancel()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.targets[t.worker.ID()] != t {
+		return
+	}
+	if err != nil {
+		c.failLocked(t, &t.probeFailures)
+	} else {
+		c.probeSucceededLocked(t)
+	}
 }
 
 // failLocked adds one to failures, a counter of t, and ejects at EjectAfter; ignored while ejected.
@@ -162,7 +195,7 @@ func (c *Checker) failLocked(t *target, failures *int) {
 	log.Printf("health: ejected %s for %v", t.worker.ID(), d)
 }
 
-// probeSucceededLocked resets probe failures and re-admits an ejected worker whose period is over.
+// probeSucceededLocked resets probe failures and admits a worker whose ejection period is over.
 func (c *Checker) probeSucceededLocked(t *target) {
 	t.probeFailures = 0
 	if t.ejectedUntil.IsZero() || c.now().Before(t.ejectedUntil) {
@@ -171,5 +204,9 @@ func (c *Checker) probeSucceededLocked(t *target) {
 	t.ejectedUntil = time.Time{}
 	t.liveSince = c.now()
 	t.worker.SetLive(true)
-	log.Printf("health: re-admitted %s", t.worker.ID())
+	verb := "re-admitted"
+	if t.ejections == 0 {
+		verb = "admitted" // first probe of a new worker
+	}
+	log.Printf("health: %s %s", verb, t.worker.ID())
 }

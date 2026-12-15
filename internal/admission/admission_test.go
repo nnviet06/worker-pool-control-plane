@@ -3,6 +3,7 @@ package admission
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -376,5 +377,136 @@ func TestReleaseObservesAnsweredRequestsOnly(t *testing.T) {
 	defer lim.mu.Unlock()
 	if len(lim.seen) != len(want) || lim.seen[0] != want[0] {
 		t.Fatalf("observed %+v, want %+v", lim.seen, want)
+	}
+}
+
+func TestRemoveBusyWorkerFreesTheLimit(t *testing.T) {
+	a, b := pool.NewWorker("a", 3), pool.NewWorker("b", 2)
+	c := newController(newClock(), 8, a, b)
+	b.SetLive(false)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var onA []*pool.Worker
+	for range 3 {
+		w, err := c.Acquire(ctx, "x", t0.Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		onA = append(onA, w)
+	}
+	c.Release(onA[2], "x", 0, false) // released before Remove: counted as usual
+	b.SetLive(true)
+
+	if got := c.Remove("a"); got != a {
+		t.Fatalf("Remove(a) = %v", got)
+	}
+	if s := c.Stats(); s.InFlight != 0 {
+		t.Fatalf("in flight after removing a = %d, want 0: draining requests still hold the limit", s.InFlight)
+	}
+	// b runs two at once although a still drains two.
+	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stop()
+	var onB []*pool.Worker
+	for range 2 {
+		w, err := c.Acquire(short, "x", t0.Add(time.Minute))
+		if err != nil || w != b {
+			t.Fatalf("Acquire while a drains = %v, %v; want b", w, err)
+		}
+		onB = append(onB, w)
+	}
+
+	for _, w := range onA[:2] {
+		c.Release(w, "x", 0, false) // released after Remove: already out of the limit
+	}
+	if s := c.Stats(); s.InFlight != 2 {
+		t.Fatalf("in flight after a drained = %d, want b's 2", s.InFlight)
+	}
+	select {
+	case <-a.Idle():
+	default:
+		t.Fatal("a not idle after its last release")
+	}
+	for _, w := range onB {
+		c.Release(w, "x", 0, false)
+	}
+	if s := c.Stats(); s.InFlight != 0 {
+		t.Fatalf("in flight after all releases = %d", s.InFlight)
+	}
+	if c.Remove("a") != nil {
+		t.Fatal("second Remove(a) found a worker")
+	}
+}
+
+func TestRemoveDispatchesQueuedRequests(t *testing.T) {
+	a, b := pool.NewWorker("a", 2), pool.NewWorker("b", 1)
+	c := newController(newClock(), 8, a, b)
+	b.SetLive(false)
+	var held []*pool.Worker
+	for range 2 {
+		w, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, w)
+	}
+	b.SetLive(true)
+	c.limiter.(*limiter.Static).SetLimit(2) // a's two requests fill the limit, so the next one queues
+	ch := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
+	c.Remove("a")
+	select {
+	case got := <-ch:
+		if got.err != nil || got.w != b {
+			t.Fatalf("queued request got %v, %v; want b", got.w, got.err)
+		}
+		c.Release(got.w, "x", 0, false)
+	case <-time.After(2 * time.Second):
+		t.Fatal("queued request not dispatched when a left the limit")
+	}
+	for _, w := range held {
+		c.Release(w, "x", 0, false)
+	}
+}
+
+func TestAddRemoveUnderLoad(t *testing.T) {
+	base := pool.NewWorker("base", 2)
+	p := pool.New(base)
+	c := New(p, picker.New(p, picker.LeastInFlight{}), limiter.NewStatic(64), queue.Config{Capacity: 64}, time.Now)
+	var removed []*pool.Worker
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for range 200 {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+				w, err := c.Acquire(ctx, "x", time.Now().Add(time.Minute))
+				cancel()
+				if err == nil {
+					c.Release(w, "x", 0, false)
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		for i := range 200 {
+			id := "w" + strconv.Itoa(i)
+			w := pool.NewPendingWorker(id, 2)
+			p.Add(w)
+			w.SetLive(true)
+			removed = append(removed, c.Remove(id))
+		}
+	})
+	wg.Wait()
+
+	if s := c.Stats(); s.InFlight != 0 || s.Queued != 0 {
+		t.Fatalf("stats after load = %+v, want nothing in flight or queued", s)
+	}
+	if s := base.Snapshot(); s.InFlight != 0 {
+		t.Fatalf("base holds %d slots after load", s.InFlight)
+	}
+	for _, w := range removed {
+		select {
+		case <-w.Idle():
+		default:
+			t.Fatalf("removed worker %s still holds a slot", w.ID())
+		}
 	}
 }

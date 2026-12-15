@@ -118,14 +118,30 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 
 // Release frees a slot and dispatches the next queued request; with ok, rtt goes to the limiter.
 func (c *Controller) Release(w *pool.Worker, class pool.Class, rtt time.Duration, ok bool) {
-	w.Release(class)
+	retired := w.Release(class)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.inFlight--
+	if !retired {
+		c.inFlight-- // a retired worker's slots left inFlight in Remove
+	}
 	if ok {
 		c.limiter.Observe(c.now(), string(class), rtt, c.queue.Len())
 	}
 	c.dispatchLocked()
+}
+
+// Remove drops worker id from the pool and lets its requests drain outside the limit; nil if absent.
+func (c *Controller) Remove(id string) *pool.Worker {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w := c.pool.Remove(id)
+	if w == nil {
+		return nil
+	}
+	// Every slot is reserved under c.mu, so Retire counts exactly the slots inFlight holds for w.
+	c.inFlight -= w.Retire()
+	c.dispatchLocked()
+	return w
 }
 
 // Run sweeps and dispatches every interval until ctx ends; this also picks up re-admitted workers.
