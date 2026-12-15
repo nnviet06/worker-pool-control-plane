@@ -89,7 +89,7 @@ func (c *Checker) Add(ctx context.Context, w *pool.Worker, p Prober) {
 func (c *Checker) Remove(w *pool.Worker) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t, ok := c.targets[w.ID()]; ok && t.worker == w {
+	if c.targetLocked(w) != nil {
 		delete(c.targets, w.ID())
 	}
 }
@@ -108,22 +108,30 @@ func (c *Checker) Run(ctx context.Context) {
 	}
 }
 
-// ReportFailure records a transport error on a real request to worker id.
-func (c *Checker) ReportFailure(id string) {
+// ReportFailure records a transport error on a real request to w; ignored once w is removed.
+func (c *Checker) ReportFailure(w *pool.Worker) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t, ok := c.targets[id]; ok {
+	if t := c.targetLocked(w); t != nil {
 		c.failLocked(t, &t.requestFailures)
 	}
 }
 
-// ReportSuccess records a completed request to worker id. Only a probe re-admits a worker.
-func (c *Checker) ReportSuccess(id string) {
+// ReportSuccess records a completed request to w. Only a probe re-admits a worker.
+func (c *Checker) ReportSuccess(w *pool.Worker) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t, ok := c.targets[id]; ok {
+	if t := c.targetLocked(w); t != nil {
 		t.requestFailures = 0
 	}
+}
+
+// targetLocked returns the target tracking w, or nil, even when a replacement holds w's ID.
+func (c *Checker) targetLocked(w *pool.Worker) *target {
+	if t, ok := c.targets[w.ID()]; ok && t.worker == w {
+		return t
+	}
+	return nil
 }
 
 // probeAll probes every worker in parallel, so one hung worker delays no other past ProbeTimeout.

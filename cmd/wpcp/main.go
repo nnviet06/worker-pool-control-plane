@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nnviet06/worker-pool-control-plane/internal/admission"
+	"github.com/nnviet06/worker-pool-control-plane/internal/discovery"
 	"github.com/nnviet06/worker-pool-control-plane/internal/health"
 	"github.com/nnviet06/worker-pool-control-plane/internal/ingress"
 	"github.com/nnviet06/worker-pool-control-plane/internal/picker"
@@ -110,32 +111,32 @@ func run(cfg config) error {
 	defer stop()
 
 	checker := health.NewChecker(cfg.health, time.Now)
-	workers := make([]*pool.Worker, 0, len(cfg.workers))
-	clients := make(map[string]ingress.Executor, len(cfg.workers))
-	for _, w := range cfg.workers {
-		c, err := transport.Dial(w.addr)
-		if err != nil {
-			return err
-		}
-		defer c.Close()
-		worker := pool.NewPendingWorker(w.id, cfg.cap)
-		checker.Add(ctx, worker, c)
-		clients[w.id] = c
-		workers = append(workers, worker)
-	}
-	go checker.Run(ctx)
-	p := pool.New(workers...)
-	lim, err := newLimiter(cfg.limiterName, len(workers), cfg.cap, cfg.limitTolerance, cfg.limitWindow)
+	p := pool.New()
+	lim, err := newLimiter(cfg.limiterName, len(cfg.workers), cfg.cap, cfg.limitTolerance, cfg.limitWindow)
 	if err != nil {
 		return err
 	}
 	ctrl := admission.New(p, picker.New(p, cfg.scorer), lim, cfg.queue, time.Now)
+	dial := func(addr string) (client, error) { return transport.Dial(addr) }
+	bounds := func(workers, slots int) { setBounds(lim, workers, slots) }
+	set := newWorkerSet(ctx, cfg.cap, dial, p, checker, ctrl, bounds)
+	defer set.Close()
+	src := make(discovery.Static, len(cfg.workers))
+	for i, w := range cfg.workers {
+		src[i] = discovery.Endpoint{ID: w.id, Addr: w.addr}
+	}
+	go func() {
+		if err := src.Watch(ctx, set.Apply); err != nil {
+			log.Print("wpcp: discovery: ", err)
+		}
+	}()
+	go checker.Run(ctx)
 	go ctrl.Run(ctx, cfg.sweep)
-	log.Printf("wpcp: %d workers, limiter %s, limit %d, scorer %s", len(workers), cfg.limiterName, lim.Limit(), cfg.scorerName)
+	log.Printf("wpcp: %d workers, limiter %s, limit %d, scorer %s", len(cfg.workers), cfg.limiterName, lim.Limit(), cfg.scorerName)
 
 	proxyMux := http.NewServeMux()
 	budget := health.NewBudget(cfg.budgetFloor, cfg.budgetFraction, ctrl.InFlight)
-	proxyMux.Handle("POST /", ingress.New(cfg.ingress, ctrl, clients, checker, budget))
+	proxyMux.Handle("POST /", ingress.New(cfg.ingress, ctrl, set, checker, budget))
 	adminMux := http.NewServeMux()
 	adminMux.HandleFunc("GET /debug/state", debugState(p, ctrl))
 

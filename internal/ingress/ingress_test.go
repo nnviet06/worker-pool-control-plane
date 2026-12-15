@@ -61,8 +61,16 @@ type fakeHealth struct {
 	successes int
 }
 
-func (f *fakeHealth) ReportFailure(string) { f.mu.Lock(); f.failures++; f.mu.Unlock() }
-func (f *fakeHealth) ReportSuccess(string) { f.mu.Lock(); f.successes++; f.mu.Unlock() }
+func (f *fakeHealth) ReportFailure(*pool.Worker) { f.mu.Lock(); f.failures++; f.mu.Unlock() }
+func (f *fakeHealth) ReportSuccess(*pool.Worker) { f.mu.Lock(); f.successes++; f.mu.Unlock() }
+
+// byID finds a worker's client by its ID.
+type byID map[string]Executor
+
+func (m byID) Executor(w *pool.Worker) (Executor, bool) {
+	e, ok := m[w.ID()]
+	return e, ok
+}
 
 type fakeBudget struct {
 	mu   sync.Mutex
@@ -99,16 +107,16 @@ func setup(execs ...*fakeExec) *env {
 // setupWith is setup with handler config c.
 func setupWith(c Config, execs ...*fakeExec) *env {
 	e := &env{health: &fakeHealth{}, budget: &fakeBudget{room: 1}}
-	byID := make(map[string]Executor, len(execs))
+	execsByID := make(byID, len(execs))
 	for i, exec := range execs {
 		w := pool.NewWorker(string(rune('a'+i)), 1)
 		e.workers = append(e.workers, w)
-		byID[w.ID()] = exec
+		execsByID[w.ID()] = exec
 	}
 	p := pool.New(e.workers...)
 	e.ctrl = admission.New(p, picker.New(p, picker.LeastInFlight{}), limiter.NewStatic(len(execs)),
 		queue.Config{Capacity: 1}, time.Now)
-	e.h = New(c, e.ctrl, byID, e.health, e.budget)
+	e.h = New(c, e.ctrl, execsByID, e.health, e.budget)
 	return e
 }
 
@@ -378,7 +386,7 @@ func TestBudgetFloorCoversOneWorkerDeath(t *testing.T) {
 				return nil, status.FromContextError(ctx.Err()).Err()
 			}
 		}}
-		h := New(cfg, ctrl, map[string]Executor{"a": execA, "b": execB}, checker,
+		h := New(cfg, ctrl, byID{"a": execA, "b": execB}, checker,
 			health.NewBudget(tc.floor, 0.1, ctrl.InFlight))
 
 		var results []chan *httptest.ResponseRecorder

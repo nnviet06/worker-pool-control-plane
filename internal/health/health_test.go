@@ -82,7 +82,7 @@ func TestRemovedWorkerIsNeverEjected(t *testing.T) {
 	tg := targetOf(c, w)
 	c.Remove(w)
 	for range 3 {
-		c.ReportFailure("a")
+		c.ReportFailure(w)
 	}
 	p.down.Store(true)
 	for range 3 {
@@ -122,15 +122,15 @@ func live(w *pool.Worker) bool { return w.Snapshot().Live }
 
 func TestEjectsAfterConsecutiveFailures(t *testing.T) {
 	c, w, _, _ := setup()
-	c.ReportFailure("a")
-	c.ReportFailure("a")
-	c.ReportSuccess("a") // breaks the run
-	c.ReportFailure("a")
-	c.ReportFailure("a")
+	c.ReportFailure(w)
+	c.ReportFailure(w)
+	c.ReportSuccess(w) // breaks the run
+	c.ReportFailure(w)
+	c.ReportFailure(w)
 	if !live(w) {
 		t.Fatal("ejected without three consecutive failures")
 	}
-	c.ReportFailure("a")
+	c.ReportFailure(w)
 	if live(w) {
 		t.Fatal("not ejected after three consecutive failures")
 	}
@@ -138,10 +138,10 @@ func TestEjectsAfterConsecutiveFailures(t *testing.T) {
 
 func TestProbeSuccessKeepsRequestFailures(t *testing.T) {
 	c, w, _, _ := setup()
-	c.ReportFailure("a")
-	c.ReportFailure("a")
+	c.ReportFailure(w)
+	c.ReportFailure(w)
 	c.probeAll(context.Background())
-	c.ReportFailure("a")
+	c.ReportFailure(w)
 	if live(w) {
 		t.Fatal("a successful probe cleared request failures")
 	}
@@ -152,7 +152,7 @@ func TestRequestSuccessKeepsProbeFailures(t *testing.T) {
 	p.down.Store(true)
 	c.probeAll(context.Background())
 	c.probeAll(context.Background())
-	c.ReportSuccess("a")
+	c.ReportSuccess(w)
 	c.probeAll(context.Background())
 	if live(w) {
 		t.Fatal("a successful request cleared probe failures")
@@ -162,10 +162,10 @@ func TestRequestSuccessKeepsProbeFailures(t *testing.T) {
 func TestRequestSuccessDoesNotReadmit(t *testing.T) {
 	c, w, _, clk := setup()
 	for range 3 {
-		c.ReportFailure("a")
+		c.ReportFailure(w)
 	}
 	clk.advance(time.Minute)
-	c.ReportSuccess("a")
+	c.ReportSuccess(w)
 	if live(w) {
 		t.Fatal("re-admitted without a successful probe")
 	}
@@ -198,7 +198,7 @@ func TestReadmitsAfterPeriodOnSuccessfulProbe(t *testing.T) {
 func ejectFor(t *testing.T, c *Checker, w *pool.Worker, clk *clock, want time.Duration) {
 	t.Helper()
 	for range 3 {
-		c.ReportFailure("a")
+		c.ReportFailure(w)
 	}
 	clk.advance(want - time.Millisecond)
 	c.probeAll(context.Background())
@@ -274,5 +274,19 @@ func TestBudget(t *testing.T) {
 	b.Release()
 	if !b.TryAcquire() {
 		t.Fatal("released place not granted again")
+	}
+}
+
+func TestReportOnRemovedWorkerSparesReplacement(t *testing.T) {
+	c := NewChecker(cfg, newClock().now)
+	old, repl := pool.NewWorker("a", 2), pool.NewWorker("a", 2)
+	c.Add(context.Background(), old, &prober{})
+	c.Remove(old)
+	c.Add(context.Background(), repl, &prober{})
+	for range 3 {
+		c.ReportFailure(old) // a request that drained on the old worker
+	}
+	if !live(repl) {
+		t.Fatal("failures on the removed worker ejected its replacement")
 	}
 }
