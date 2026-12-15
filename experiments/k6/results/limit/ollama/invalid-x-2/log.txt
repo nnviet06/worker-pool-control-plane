@@ -1,0 +1,35 @@
+commit e348cb0f5589cff035c28bda6dfa3dc9e129d66d (2 changed files)
+######## build 10:09:55
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp Built 
+
+######## run warmup 10:10:07
+settled in 582 s, swap-in 5 pages, host 1345 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=static MAX_QUEUE_WAIT=39s
+    http_req_duration..............: count=106 med=8.85s p(95)=27.3s p(99)=29.18s max=34.29s
+    http_req_failed................: 0.00%  0 out of 106
+run-warmup.csv: goodput 0.353/s of 0.353/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode      53    53    17.6    28.5    34.3       36%       83%
+  prefill     53    53     5.4     5.6     5.6      100%      100%
+  failures: none
+run warmup: ejections 0, dropped iterations 0, swap-in 574 pages
+
+######## run x 10:25:44
+settled in 217 s, swap-in 10 pages, host 1262 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=static MAX_QUEUE_WAIT=39s
+    http_req_duration..............: count=301 med=12s    p(95)=25.65s p(99)=35.15s max=38.9s 
+    http_req_failed................: 0.66%  2 out of 301
+run-x.csv: goodput 0.323/s of 0.325/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode      97    96    19.2    33.7  >=38.9       42%       67%
+  prefill     98    98     5.6     6.1    19.5       97%       98%
+  failures: decode status_504 1
+limit changes in the load 0, warm 200s of the scarcer class 52
+load from 2026-12-15T03:35:03Z: samples 452, effective limit 4: 452 s, p+d on a worker 408, pool full 444
+run x: ejections 0, dropped iterations 0, swap-in 933 pages
+STOP: run x invalid: non-200 in X

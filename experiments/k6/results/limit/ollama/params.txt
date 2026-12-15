@@ -1,0 +1,1 @@
+X 0.322 p99_prefill_ms 6090 p99_decode_ms 36962 warm_rate 0.161 rate 0.644 mqw 2000ms
