@@ -5,9 +5,12 @@ package ingress
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -57,12 +60,55 @@ type Budget interface {
 	Release()
 }
 
-// Config holds the header defaults and the smallest remaining budget worth a failover.
-type Config struct {
+// Timeouts are one class's default deadline and attempt timeout; zero takes the global value.
+type Timeouts struct {
 	Deadline       time.Duration
 	AttemptTimeout time.Duration
+}
+
+// Config holds the header defaults and the smallest remaining budget worth a failover.
+type Config struct {
+	Deadline       time.Duration // global default, also for classes not in Classes
+	AttemptTimeout time.Duration
+	Classes        map[pool.Class]Timeouts
 	SendFloor      time.Duration
 	MaxBodyBytes   int64
+}
+
+// timeouts returns the default deadline and attempt timeout of class.
+func (c Config) timeouts(class pool.Class) Timeouts {
+	t := c.Classes[class]
+	if t.Deadline == 0 {
+		t.Deadline = c.Deadline
+	}
+	if t.AttemptTimeout == 0 {
+		t.AttemptTimeout = c.AttemptTimeout
+	}
+	return t
+}
+
+// Validate checks the global defaults and those of every class, as each class resolves them.
+func (c Config) Validate() error {
+	check := func(name string, t Timeouts) error {
+		switch {
+		case t.Deadline <= 0 || t.AttemptTimeout <= 0:
+			return fmt.Errorf("ingress: %s: deadline and attempt timeout must be positive", name)
+		case t.AttemptTimeout >= t.Deadline:
+			return fmt.Errorf("ingress: %s: attempt timeout %v must be below the deadline %v", name, t.AttemptTimeout, t.Deadline)
+		case t.Deadline <= c.SendFloor:
+			return fmt.Errorf("ingress: %s: deadline %v must be above the send floor %v", name, t.Deadline, c.SendFloor)
+		}
+		return nil
+	}
+	if err := check("default timeouts", Timeouts{c.Deadline, c.AttemptTimeout}); err != nil {
+		return err
+	}
+	for _, class := range slices.Sorted(maps.Keys(c.Classes)) {
+		if err := check("class "+string(class), c.timeouts(class)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Handler serves proxied requests.
@@ -85,17 +131,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if class == "" {
 		class = pool.DefaultClass
 	}
-	budget, err := millisHeader(r, headerDeadline, h.cfg.Deadline)
+	def := h.cfg.timeouts(class)
+	budget, err := millisHeader(r, headerDeadline, def.Deadline)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	attempt, err := millisHeader(r, headerAttemptTimeout, h.cfg.AttemptTimeout)
+	attempt, err := millisHeader(r, headerAttemptTimeout, def.AttemptTimeout)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if attempt >= budget {
+	// A default attempt timeout at or past the client's deadline only gives up failover on timeout.
+	if r.Header.Get(headerAttemptTimeout) != "" && attempt >= budget {
 		http.Error(w, headerAttemptTimeout+" must be below the deadline", http.StatusBadRequest)
 		return
 	}

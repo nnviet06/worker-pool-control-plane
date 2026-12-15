@@ -33,6 +33,8 @@ type config struct {
 	cap            int
 	queue          queue.Config
 	ingress        ingress.Config
+	classDeadline  classFlag
+	classAttempt   classFlag
 	sweep          time.Duration
 	health         health.Config
 	budgetFloor    int
@@ -59,6 +61,8 @@ func main() {
 	flag.DurationVar(&cfg.queue.SendFloor, "send-floor", 50*time.Millisecond, "smallest remaining budget worth sending")
 	flag.DurationVar(&cfg.ingress.Deadline, "deadline", 5*time.Second, "default request deadline")
 	flag.DurationVar(&cfg.ingress.AttemptTimeout, "attempt-timeout", 3*time.Second, "default per-attempt timeout")
+	flag.Var(&cfg.classDeadline, "class-deadline", "deadline per class, e.g. prefill=21s,decode=39s; others take -deadline")
+	flag.Var(&cfg.classAttempt, "class-attempt-timeout", "attempt timeout per class; others take -attempt-timeout")
 	flag.Int64Var(&cfg.ingress.MaxBodyBytes, "max-body", 1<<20, "largest request body in bytes")
 	flag.DurationVar(&cfg.sweep, "sweep", 100*time.Millisecond, "queue sweep interval")
 	flag.DurationVar(&cfg.health.Interval, "health-interval", 500*time.Millisecond, "health probe interval")
@@ -75,6 +79,7 @@ func main() {
 	flag.DurationVar(&cfg.limitWindow, "limit-window", 2*time.Minute, "gradient limiter: baseline bucket length, the baseline spans one to two")
 	flag.Parse()
 	cfg.ingress.SendFloor = cfg.queue.SendFloor
+	cfg.ingress.Classes = classTimeouts(cfg.classDeadline, cfg.classAttempt)
 	if len(cfg.workers) == 0 {
 		log.Fatal("wpcp: -workers is required")
 	}
@@ -82,6 +87,9 @@ func main() {
 		log.Fatal("wpcp: -sweep must be positive")
 	}
 	if err := cfg.health.Validate(); err != nil {
+		log.Fatal("wpcp: ", err)
+	}
+	if err := cfg.ingress.Validate(); err != nil {
 		log.Fatal("wpcp: ", err)
 	}
 	// One stopped worker sends up to EjectAfter-1 failed requests, then cap more as it is ejected.
