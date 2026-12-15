@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,7 +28,8 @@ func setup() (*Metrics, *pool.Pool, *admission.Controller) {
 
 func TestStateAtRest(t *testing.T) {
 	m, p, ctrl := setup()
-	if _, err := ctrl.Acquire(context.Background(), "decode", time.Now().Add(time.Minute)); err != nil {
+	w, err := ctrl.Acquire(context.Background(), "decode", time.Now().Add(time.Minute))
+	if err != nil {
 		t.Fatal(err)
 	}
 	want := `
@@ -43,9 +45,10 @@ wpcp_limit 3
 # HELP wpcp_queued Requests waiting in the queue.
 # TYPE wpcp_queued gauge
 wpcp_queued 0
-# HELP wpcp_worker_class_in_flight Requests running on the worker by class; absent at zero.
+# HELP wpcp_worker_class_in_flight Requests running on the worker by class; zero once the class has run anywhere.
 # TYPE wpcp_worker_class_in_flight gauge
 wpcp_worker_class_in_flight{class="decode",worker="a"} 1
+wpcp_worker_class_in_flight{class="decode",worker="b"} 0
 # HELP wpcp_worker_in_flight Requests running on the worker.
 # TYPE wpcp_worker_in_flight gauge
 wpcp_worker_in_flight{worker="a"} 1
@@ -59,6 +62,17 @@ wpcp_worker_live{worker="b"} 0
 		"wpcp_worker_live", "wpcp_worker_in_flight", "wpcp_worker_class_in_flight"}
 	if err := testutil.GatherAndCompare(m.reg, strings.NewReader(want), names...); err != nil {
 		t.Fatal(err)
+	}
+
+	ctrl.Release(w, "decode", time.Millisecond, true)
+	idle := `
+# HELP wpcp_worker_class_in_flight Requests running on the worker by class; zero once the class has run anywhere.
+# TYPE wpcp_worker_class_in_flight gauge
+wpcp_worker_class_in_flight{class="decode",worker="a"} 0
+wpcp_worker_class_in_flight{class="decode",worker="b"} 0
+`
+	if err := testutil.GatherAndCompare(m.reg, strings.NewReader(idle), "wpcp_worker_class_in_flight"); err != nil {
+		t.Fatalf("a class seen once is not kept at zero: %v", err)
 	}
 
 	p.Remove("b")
@@ -121,6 +135,32 @@ func TestBudgetCountsGrantedFailovers(t *testing.T) {
 	}
 	if got := testutil.ToFloat64(m.failovers); got != 1 {
 		t.Fatalf("failovers started = %v, want 1: a refused one is a rejection", got)
+	}
+}
+
+func TestTrackStartsEjectionsAtZero(t *testing.T) {
+	m, _, _ := setup()
+	m.Track("a")
+	if n := testutil.CollectAndCount(m.ejections); n != 1 {
+		t.Fatalf("ejection series = %d, want a at zero before its first ejection", n)
+	}
+	m.Ejected("a")
+	if got := testutil.ToFloat64(m.ejections.WithLabelValues("a")); got != 1 {
+		t.Fatalf("ejections of a = %v, want 1", got)
+	}
+}
+
+func TestClassesKeptAtZeroAreBounded(t *testing.T) {
+	m, p, _ := setup()
+	a := p.Workers()[0]
+	for i := range maxClasses + 4 {
+		c := pool.Class(fmt.Sprint("c", i))
+		a.Reserve(c)
+		testutil.GatherAndCount(m.reg) // one scrape sees c running
+		a.Release(c)
+	}
+	if n, err := testutil.GatherAndCount(m.reg, "wpcp_worker_class_in_flight"); err != nil || n != 2*maxClasses {
+		t.Fatalf("class series = %d, %v; want %d classes on 2 workers", n, err, maxClasses)
 	}
 }
 

@@ -39,6 +39,7 @@ type setEnv struct {
 	ctrl      *admission.Controller
 	mu        sync.Mutex
 	dialed    []*fakeClient
+	tracked   []string
 	forgotten []string
 	workers   int // last bounds
 	slots     int
@@ -61,10 +62,12 @@ func newSetEnv(t *testing.T) *setEnv {
 		return c, nil
 	}
 	bounds := func(workers, slots int) { e.workers, e.slots = workers, slots }
-	forget := func(id string) { e.mu.Lock(); e.forgotten = append(e.forgotten, id); e.mu.Unlock() }
-	e.set = newWorkerSet(ctx, 2, dial, e.pool, checker, e.ctrl, bounds, forget)
+	e.set = newWorkerSet(ctx, 2, dial, e.pool, checker, e.ctrl, bounds, e)
 	return e
 }
+
+func (e *setEnv) Track(id string)  { e.tracked = append(e.tracked, id) }
+func (e *setEnv) Forget(id string) { e.forgotten = append(e.forgotten, id) }
 
 func (e *setEnv) client(i int) *fakeClient {
 	e.mu.Lock()
@@ -125,8 +128,8 @@ func TestApplyDrainsRemovedWorker(t *testing.T) {
 	if e.workers != 1 || e.slots != 2 {
 		t.Fatalf("bounds = %d workers, %d slots; want 1, 2", e.workers, e.slots)
 	}
-	if !slices.Equal(e.forgotten, []string{"a"}) {
-		t.Fatalf("forgotten = %v, want the metrics of a dropped", e.forgotten)
+	if !slices.Equal(e.tracked, []string{"a", "b"}) || !slices.Equal(e.forgotten, []string{"a"}) {
+		t.Fatalf("tracked %v, forgotten %v; want a and b tracked, a forgotten", e.tracked, e.forgotten)
 	}
 	if !a.Snapshot().Live {
 		t.Fatal("removed worker stopped being live: its running request would be cancelled")

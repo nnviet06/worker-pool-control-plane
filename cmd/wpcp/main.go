@@ -122,7 +122,7 @@ func run(cfg config) error {
 	checker := health.NewChecker(cfg.health, time.Now)
 	dial := func(addr string) (client, error) { return transport.Dial(addr) }
 	bounds := func(workers, slots int) { setBounds(lim, workers, slots) }
-	set := newWorkerSet(ctx, cfg.cap, dial, p, checker, ctrl, bounds, metrics.Forget)
+	set := newWorkerSet(ctx, cfg.cap, dial, p, checker, ctrl, bounds, metrics)
 	defer set.Close()
 	src := make(discovery.Static, len(cfg.workers))
 	for i, w := range cfg.workers {

@@ -12,6 +12,12 @@ import (
 	"github.com/nnviet06/worker-pool-control-plane/internal/pool"
 )
 
+// workerMetrics keeps per-worker series for the workers in the set.
+type workerMetrics interface {
+	Track(id string)
+	Forget(id string)
+}
+
 // client is one worker's connection: requests, probes, and Close once the worker has left.
 type client interface {
 	ingress.Executor
@@ -33,7 +39,7 @@ type workerSet struct {
 	checker *health.Checker
 	ctrl    *admission.Controller
 	bounds  func(workers, slots int)
-	forget  func(id string) // drops a removed worker's metrics
+	metrics workerMetrics
 
 	mu      sync.RWMutex
 	members map[string]member
@@ -41,9 +47,9 @@ type workerSet struct {
 }
 
 func newWorkerSet(ctx context.Context, cap int, dial func(string) (client, error), p *pool.Pool,
-	checker *health.Checker, ctrl *admission.Controller, bounds func(workers, slots int), forget func(id string)) *workerSet {
+	checker *health.Checker, ctrl *admission.Controller, bounds func(workers, slots int), metrics workerMetrics) *workerSet {
 	return &workerSet{
-		ctx: ctx, cap: cap, dial: dial, pool: p, checker: checker, ctrl: ctrl, bounds: bounds, forget: forget,
+		ctx: ctx, cap: cap, dial: dial, pool: p, checker: checker, ctrl: ctrl, bounds: bounds, metrics: metrics,
 		members: make(map[string]member), clients: make(map[*pool.Worker]client),
 	}
 }
@@ -80,6 +86,7 @@ func (s *workerSet) addLocked(e discovery.Endpoint) {
 	w := pool.NewPendingWorker(e.ID, s.cap)
 	s.clients[w] = c // before the pool, so a request placed on w always finds its client
 	s.members[e.ID] = member{w, e.Addr}
+	s.metrics.Track(e.ID)
 	s.checker.Add(s.ctx, w, c)
 	s.pool.Add(w)
 	log.Printf("wpcp: worker %s at %s added", e.ID, e.Addr)
@@ -89,7 +96,7 @@ func (s *workerSet) addLocked(e discovery.Endpoint) {
 func (s *workerSet) removeLocked(id string, m member) {
 	// Health goes first: once it forgets m.w, nothing can eject it and cancel what drains.
 	s.checker.Remove(m.w)
-	s.forget(id) // after health, so no ejection of m.w can count again
+	s.metrics.Forget(id) // after health, so no ejection of m.w can count again
 	s.ctrl.Remove(id)
 	delete(s.members, id)
 	log.Printf("wpcp: worker %s at %s removed", id, m.addr)

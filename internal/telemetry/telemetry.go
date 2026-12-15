@@ -5,7 +5,9 @@ package telemetry
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -87,6 +89,9 @@ func (m *Metrics) Budget(b ingress.Budget) ingress.Budget {
 // Ejected counts one ejection of worker id; it is health's OnEject hook.
 func (m *Metrics) Ejected(id string) { m.ejections.WithLabelValues(id).Inc() }
 
+// Track starts worker id's ejection count at zero, so its first ejection shows as an increase.
+func (m *Metrics) Track(id string) { m.ejections.WithLabelValues(id) }
+
 // Forget drops the series of worker id, once health no longer tracks it.
 func (m *Metrics) Forget(id string) { m.ejections.DeleteLabelValues(id) }
 
@@ -131,13 +136,19 @@ var (
 	descLive      = prometheus.NewDesc("wpcp_worker_live", "1 if the worker takes new requests, else 0.", []string{"worker"}, nil)
 	descCap       = prometheus.NewDesc("wpcp_worker_capacity", "Requests the worker runs at once.", []string{"worker"}, nil)
 	descWorkerIn  = prometheus.NewDesc("wpcp_worker_in_flight", "Requests running on the worker.", []string{"worker"}, nil)
-	descClassIn   = prometheus.NewDesc("wpcp_worker_class_in_flight", "Requests running on the worker by class; absent at zero.", []string{"worker", "class"}, nil)
+	descClassIn   = prometheus.NewDesc("wpcp_worker_class_in_flight", "Requests running on the worker by class; zero once the class has run anywhere.", []string{"worker", "class"}, nil)
 )
+
+// maxClasses bounds the classes reported at zero; a class name comes from the client.
+const maxClasses = 16
 
 // state reads the controller and the workers on each scrape; the two reads are not one snapshot.
 type state struct {
 	pool *pool.Pool
 	ctrl *admission.Controller
+
+	mu   sync.Mutex
+	seen []pool.Class // classes reported on every worker, at zero when none run
 }
 
 func (s *state) Describe(ch chan<- *prometheus.Desc) {
@@ -155,8 +166,20 @@ func (s *state) Collect(ch chan<- prometheus.Metric) {
 	gauge(descEffective, st.Effective)
 	gauge(descInFlight, st.InFlight)
 	gauge(descQueued, st.Queued)
+	var states []pool.State
 	for _, w := range s.pool.Workers() {
-		ws := w.Snapshot()
+		states = append(states, w.Snapshot())
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ws := range states {
+		for c := range ws.ByClass {
+			if len(s.seen) < maxClasses && !slices.Contains(s.seen, c) {
+				s.seen = append(s.seen, c)
+			}
+		}
+	}
+	for _, ws := range states {
 		live := 0
 		if ws.Live {
 			live = 1
@@ -164,8 +187,13 @@ func (s *state) Collect(ch chan<- prometheus.Metric) {
 		gauge(descLive, live, ws.ID)
 		gauge(descCap, ws.Cap, ws.ID)
 		gauge(descWorkerIn, ws.InFlight, ws.ID)
+		for _, c := range s.seen {
+			gauge(descClassIn, ws.ByClass[c], ws.ID, string(c))
+		}
 		for c, n := range ws.ByClass {
-			gauge(descClassIn, n, ws.ID, string(c))
+			if !slices.Contains(s.seen, c) {
+				gauge(descClassIn, n, ws.ID, string(c))
+			}
 		}
 	}
 }
