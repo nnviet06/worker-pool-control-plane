@@ -33,7 +33,7 @@ func TestParseKeepsClassAndFailures(t *testing.T) {
 		row("failed", "1", "", "reason=status_504&class=decode") +
 		row("failed", "1", "", "reason=queue_full&class=decode") +
 		row("failed", "1", "", "class=decode&reason=queue_full")
-	r, err := parse(strings.NewReader(csv))
+	r, err := parse(strings.NewReader(csv), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +48,26 @@ func TestParseKeepsClassAndFailures(t *testing.T) {
 	}
 }
 
+func TestParseKeepsOnlyThePhase(t *testing.T) {
+	csv := header +
+		row("http_req_duration", "4000", "200", "class=prefill&phase=warm") +
+		row("failed", "1", "", "reason=queue_full&class=prefill&phase=warm") +
+		row("http_req_duration", "9000", "200", "class=decode&phase=load") +
+		row("failed", "1", "", "reason=queue_wait&class=decode&phase=load")
+	r, err := parse(strings.NewReader(csv), "load")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.requests) != 1 || r.requests[0].class != "decode" {
+		t.Fatalf("requests %v, want the load decode only", r.requests)
+	}
+	if len(r.failed) != 1 || r.failed[[2]string{"decode", "queue_wait"}] != 1 {
+		t.Fatalf("failed %v, want the load failure only", r.failed)
+	}
+}
+
 func TestParseNeedsClassTag(t *testing.T) {
-	if _, err := parse(strings.NewReader(header + row("http_req_duration", "5", "200", ""))); err == nil {
+	if _, err := parse(strings.NewReader(header+row("http_req_duration", "5", "200", "")), ""); err == nil {
 		t.Fatal("row without a class accepted")
 	}
 }

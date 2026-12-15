@@ -762,6 +762,18 @@ Run on 2026-12-14; numbers and caveats in `experiments/overload/README.md`.
   (median 1.9 s of 2 s, 19.8 s of 21 s), because max queue wait is the deadline minus the p99
   service time.
 
+### Experiment 2b results
+
+Run on 2026-12-15; numbers and caveats in `experiments/limit/README.md`.
+
+- **The gradient limiter loses on this pool.** Ollama at 2× capacity, 3 runs per arm: static
+  0.302–0.304/s (0.94X), gradient 0.282–0.287/s (0.88X); every gradient run is below every static
+  run. §4 expected no gain; the result is a loss.
+- **It trades `prefill` for `decode`.** Gradient spent a quarter to two fifths of the load at limit
+  3: 14 `decode` deadline misses against 40 over three runs, but 123 fewer `prefill` 200s.
+  Consistent with a limiter that backs off on RTT past 1.5× lone latency, while most of that
+  slowdown still fits within the 5× deadlines.
+
 ### Experiment 3 has two runs
 
 **Main run: real worker plus calibrated table.** Ollama workers on core sets,

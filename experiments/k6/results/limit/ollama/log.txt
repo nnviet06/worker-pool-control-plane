@@ -1,0 +1,239 @@
+commit e348cb0f5589cff035c28bda6dfa3dc9e129d66d (5 changed files)
+######## build 10:59:20
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Built 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp-ollama-adapter Built 
+
+######## run warmup-1 10:59:34
+settled in 95 s, swap-in 94 pages, host 1254 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=static MAX_QUEUE_WAIT=39s
+    http_req_duration..............: count=103 med=6.04s p(95)=23.81s p(99)=24.56s max=27.34s
+    http_req_failed................: 0.00%  0 out of 103
+run-warmup-1.csv: goodput 0.343/s of 0.343/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode      51    51    18.5    23.9    27.3       25%       78%
+  prefill     52    52     5.5     5.7     6.0      100%      100%
+  failures: none
+run warmup-1: ejections 0, dropped iterations 0, swap-in 528 pages
+
+######## run x 11:07:07
+settled in 34 s, swap-in 0 pages, host 1531 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=static MAX_QUEUE_WAIT=39s
+    http_req_duration..............: count=293 med=10.43s p(95)=25.49s p(99)=29.58s max=38.9s 
+    http_req_failed................: 0.34%  1 out of 293
+run-x.csv: goodput 0.322/s of 0.322/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode      96    96    19.1    26.8    37.0       34%       71%
+  prefill     97    97     5.7     6.0     6.1      100%      100%
+  failures: none
+limit changes in the load 0, warm 200s of the scarcer class 49
+load from 2026-12-15T04:13:22Z: samples 457, effective limit 4: 457 s, p+d on a worker 421, pool full 447
+run x: ejections 0, dropped iterations 0, swap-in 1246 pages
+
+X 0.322/s, p99 of 200 in X: prefill 6090 ms, decode 36962 ms; warm 0.161/s for 10m, load 0.644/s for 20m, max queue wait 2000ms, window 5m
+
+######## run smoke 11:23:42
+settled in 34 s, swap-in 1 pages, host 1497 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=gradient MAX_QUEUE_WAIT=2000ms
+    http_req_duration..............: count=291 med=4.77s p(95)=18.43s p(99)=26.9s  max=36.11s
+    http_req_failed................: 38.14% 111 out of 291
+run-smoke.csv: goodput 0.277/s of 0.647/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode      97    44    16.8    29.2    36.1       18%       39%
+  prefill     97    39     6.6     9.2    11.8       38%       40%
+  failures: decode queue_wait 53, prefill queue_wait 58
+limit changes in the load 11, warm 200s of the scarcer class 48
+load from 2026-12-15T04:34:58Z: samples 231, effective limit 3: 175 s, 4: 56 s, p+d on a worker 105, pool full 50
+run smoke: ejections 0, dropped iterations 0, swap-in 726 pages
+
+######## run 1-static 11:40:14
+settled in 34 s, swap-in 2 pages, host 1710 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=static MAX_QUEUE_WAIT=2000ms
+    http_req_duration..............: count=870 med=4.81s p(95)=24.46s p(99)=39s    max=39s   
+    http_req_failed................: 47.24% 411 out of 870
+run-1-static.csv: goodput 0.302/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   163    20.9  >=39.0  >=39.0        6%       30%
+  prefill    387   199     6.7     7.7    11.8       50%       51%
+  failures: decode queue_wait 211, decode status_504 12, prefill queue_wait 188
+limit changes in the load 0, warm 200s of the scarcer class 48
+load from 2026-12-15T04:51:29Z: samples 899, effective limit 4: 899 s, p+d on a worker 855, pool full 878
+run 1-static: ejections 0, dropped iterations 0, swap-in 1079 pages
+
+######## run 2-gradient 12:11:45
+settled in 34 s, swap-in 0 pages, host 1747 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=gradient MAX_QUEUE_WAIT=2000ms
+    http_req_duration..............: count=870 med=4.62s p(95)=21.85s p(99)=31.65s max=39s   
+    http_req_failed................: 49.54% 431 out of 870
+run-2-gradient.csv: goodput 0.285/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   192    17.2    31.6    39.0       11%       42%
+  prefill    387   150     6.3     7.7    12.0       37%       39%
+  failures: decode queue_wait 193, decode status_504 1, prefill queue_wait 237
+limit changes in the load 130, warm 200s of the scarcer class 48
+load from 2026-12-15T05:23:01Z: samples 896, effective limit 3: 295 s, 4: 601 s, p+d on a worker 551, pool full 565
+run 2-gradient: ejections 0, dropped iterations 0, swap-in 746 pages
+
+######## report 12:43:16
+deadlines decode=39s,prefill=21s, alone decode=7.71s,prefill=4.017s, 20m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+run-1-static.csv: goodput 0.302/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   163    20.9  >=39.0  >=39.0        6%       30%
+  prefill    387   199     6.7     7.7    11.8       50%       51%
+  failures: decode queue_wait 211, decode status_504 12, prefill queue_wait 188
+
+all 1 runs: goodput range 0.302–0.302/s
+  decode   p99 >=39.0 s over 175 requests
+  prefill  p99 11.8 s over 199 requests
+deadlines decode=39s,prefill=21s, alone decode=7.71s,prefill=4.017s, 20m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+run-2-gradient.csv: goodput 0.285/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   192    17.2    31.6    39.0       11%       42%
+  prefill    387   150     6.3     7.7    12.0       37%       39%
+  failures: decode queue_wait 193, decode status_504 1, prefill queue_wait 237
+
+all 1 runs: goodput range 0.285–0.285/s
+  decode   p99 39.0 s over 193 requests
+  prefill  p99 12.0 s over 150 requests
+
+######## second launch: runs 3-6, X and p99 from the first
+commit e348cb0f5589cff035c28bda6dfa3dc9e129d66d (5 changed files)
+######## build 12:52:17
+ Image wpcp-ollama-adapter Building 
+ Image wpcp-ollama-adapter Building 
+ Image wpcp Building 
+ Image wpcp-ollama-adapter Built 
+ Image wpcp Built 
+ Image wpcp-ollama-adapter Built 
+
+######## run warmup-3 12:52:30
+settled in 154 s, swap-in 1430 pages, host 1410 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=static MAX_QUEUE_WAIT=39s
+    http_req_duration..............: count=104 med=9.01s p(95)=23.85s p(99)=28.19s max=38.91s
+    http_req_failed................: 0.96%  1 out of 104
+run-warmup-3.csv: goodput 0.343/s of 0.347/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode      52    51    18.0    27.6  >=38.9       33%       79%
+  prefill     52    52     5.5     5.7     5.7      100%      100%
+  failures: decode status_504 1
+run warmup-3: ejections 0, dropped iterations 0, swap-in 2941 pages
+X and p99 from params.txt
+
+X 0.322/s, p99 of 200 in X: prefill 6090 ms, decode 36962 ms; warm 0.161/s for 10m, load 0.644/s for 20m, max queue wait 2000ms, window 5m
+
+######## run 3-gradient 13:01:12
+settled in 35 s, swap-in 15 pages, host 1535 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=gradient MAX_QUEUE_WAIT=2000ms
+    http_req_duration..............: count=870 med=4.58s p(95)=22.15s p(99)=34.02s max=39s   
+    http_req_failed................: 49.88% 434 out of 870
+run-3-gradient.csv: goodput 0.282/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   171    16.7    35.2  >=39.0       16%       36%
+  prefill    387   168     6.7     7.7    11.8       42%       43%
+  failures: decode queue_wait 209, decode status_504 6, prefill queue_wait 219
+limit changes in the load 97, warm 200s of the scarcer class 48
+load from 2026-12-15T06:12:28Z: samples 896, effective limit 2: 11 s, 3: 370 s, 4: 515 s, p+d on a worker 616, pool full 489
+run 3-gradient: ejections 0, dropped iterations 0, swap-in 3611 pages
+
+######## run 4-static 13:32:44
+settled in 34 s, swap-in 2 pages, host 1664 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=static MAX_QUEUE_WAIT=2000ms
+    http_req_duration..............: count=870 med=4.79s p(95)=25.59s p(99)=39s    max=39s   
+    http_req_failed................: 46.89% 408 out of 870
+run-4-static.csv: goodput 0.304/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   165    20.2  >=39.0  >=39.0       11%       31%
+  prefill    387   200     6.7     7.6     7.9       51%       52%
+  failures: decode queue_wait 208, decode status_504 13, prefill queue_wait 187
+limit changes in the load 0, warm 200s of the scarcer class 48
+load from 2026-12-15T06:44:00Z: samples 893, effective limit 4: 893 s, p+d on a worker 866, pool full 876
+run 4-static: ejections 0, dropped iterations 0, swap-in 1110 pages
+
+######## run 5-static 14:04:11
+settled in 35 s, swap-in 5 pages, host 1551 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=static MAX_QUEUE_WAIT=2000ms
+    http_req_duration..............: count=870 med=4.77s p(95)=25.02s p(99)=39s    max=39s   
+    http_req_failed................: 47.12% 410 out of 870
+run-5-static.csv: goodput 0.302/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   150    21.1  >=39.0  >=39.0        7%       30%
+  prefill    387   213     6.7     7.8     9.9       54%       55%
+  failures: decode queue_wait 221, decode status_504 15, prefill queue_wait 174
+limit changes in the load 0, warm 200s of the scarcer class 48
+load from 2026-12-15T07:15:27Z: samples 897, effective limit 4: 897 s, p+d on a worker 920, pool full 882
+run 5-static: ejections 0, dropped iterations 0, swap-in 805 pages
+
+######## run 6-gradient 14:35:44
+settled in 35 s, swap-in 0 pages, host 1503 MB
+live workers 2, proxy SCORER=leastinflight SLOWDOWN= QUEUE=16 LIMIT_WINDOW=5m LIMITER=gradient MAX_QUEUE_WAIT=2000ms
+    http_req_duration..............: count=870 med=4.68s p(95)=22.77s p(99)=33.48s max=39s  
+    http_req_failed................: 49.31% 429 out of 870
+run-6-gradient.csv: goodput 0.287/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   173    19.3    33.2  >=39.0        8%       39%
+  prefill    387   171     6.6     7.7    10.2       43%       44%
+  failures: decode queue_wait 206, decode status_504 7, prefill queue_wait 216
+limit changes in the load 112, warm 200s of the scarcer class 48
+load from 2026-12-15T07:47:01Z: samples 894, effective limit 3: 221 s, 4: 673 s, p+d on a worker 676, pool full 645
+run 6-gradient: ejections 0, dropped iterations 0, swap-in 581 pages
+
+######## report 15:07:15
+deadlines decode=39s,prefill=21s, alone decode=7.71s,prefill=4.017s, 20m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+run-1-static.csv: goodput 0.302/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   163    20.9  >=39.0  >=39.0        6%       30%
+  prefill    387   199     6.7     7.7    11.8       50%       51%
+  failures: decode queue_wait 211, decode status_504 12, prefill queue_wait 188
+
+run-4-static.csv: goodput 0.304/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   165    20.2  >=39.0  >=39.0       11%       31%
+  prefill    387   200     6.7     7.6     7.9       51%       52%
+  failures: decode queue_wait 208, decode status_504 13, prefill queue_wait 187
+
+run-5-static.csv: goodput 0.302/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   150    21.1  >=39.0  >=39.0        7%       30%
+  prefill    387   213     6.7     7.8     9.9       54%       55%
+  failures: decode queue_wait 221, decode status_504 15, prefill queue_wait 174
+
+all 3 runs: goodput range 0.302–0.304/s
+  decode   p99 >=39.0 s over 518 requests
+  prefill  p99 8.9 s over 612 requests
+deadlines decode=39s,prefill=21s, alone decode=7.71s,prefill=4.017s, 20m0s per run
+goodput: 200 within the class deadline, per second; latency in s over requests that ran,
+>= marks a 504; within Nx: 200 within N alone medians under these deadlines, not goodput
+
+run-2-gradient.csv: goodput 0.285/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   192    17.2    31.6    39.0       11%       42%
+  prefill    387   150     6.3     7.7    12.0       37%       39%
+  failures: decode queue_wait 193, decode status_504 1, prefill queue_wait 237
+
+run-3-gradient.csv: goodput 0.282/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   171    16.7    35.2  >=39.0       16%       36%
+  prefill    387   168     6.7     7.7    11.8       42%       43%
+  failures: decode queue_wait 209, decode status_504 6, prefill queue_wait 219
+
+run-6-gradient.csv: goodput 0.287/s of 0.644/s sent
+  class     sent    ok     p50     p95     p99 within 2x within 3x
+  decode     386   173    19.3    33.2  >=39.0        8%       39%
+  prefill    387   171     6.6     7.7    10.2       43%       44%
+  failures: decode queue_wait 206, decode status_504 7, prefill queue_wait 216
+
+all 3 runs: goodput range 0.282–0.287/s
+  decode   p99 >=39.0 s over 550 requests
+  prefill  p99 11.6 s over 489 requests

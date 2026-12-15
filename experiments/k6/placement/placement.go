@@ -23,6 +23,7 @@ type config struct {
 	deadline classDurations
 	alone    classDurations
 	bins     time.Duration // zero for the report
+	phase    string        // phase tag to keep; empty keeps all
 }
 
 // check needs a deadline and an alone median for every class, and nothing else.
@@ -68,8 +69,8 @@ type run struct {
 	failed   map[[2]string]int // class, reason
 }
 
-// parse reads request durations and failure counts, both tagged with their class.
-func parse(r io.Reader) (run, error) {
+// parse reads request durations and failure counts of phase, or of all when empty, by class.
+func parse(r io.Reader, phase string) (run, error) {
 	cr := csv.NewReader(r)
 	header, err := cr.Read()
 	if err != nil {
@@ -100,6 +101,9 @@ func parse(r io.Reader) (run, error) {
 		tags, err := url.ParseQuery(rec[col["extra_tags"]])
 		if err != nil {
 			return run{}, fmt.Errorf("extra_tags %q: %w", rec[col["extra_tags"]], err)
+		}
+		if phase != "" && tags.Get("phase") != phase {
+			continue
 		}
 		class := tags.Get("class")
 		if class == "" {
