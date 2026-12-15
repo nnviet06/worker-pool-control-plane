@@ -1,6 +1,6 @@
-// Prefill and decode in turn through the proxy, for experiment 3 and experiment 1 on Ollama.
-// MODE=warmup sends one at a time, MODE=closed keeps VUS in flight (4), MODE=rate offers RATE a second.
-// SAFE=true marks every request safe to fail over; report with placement or recovery.
+// Prefill and decode in turn through the proxy on Ollama, for experiments 1, 2b and 3.
+// MODE=warmup sends one at a time, closed keeps VUS in flight (4), rate offers RATE a second.
+// MODE=staged offers WARM_RATE for WARM_DURATION (scenario warm), then RATE (scenario load).
 //
 //   k6 run -e MODE=rate -e RATE=0.4 -e DURATION=20m -e DEADLINE_PREFILL=20s -e DEADLINE_DECODE=40s \
 //     --out csv=run.csv experiments/k6/placement.js
@@ -20,28 +20,42 @@ const deadlineMs = mode === 'warmup'
   ? { prefill: 120000, decode: 120000 } // the first request on a worker loads the model
   : { prefill: toMs(__ENV.DEADLINE_PREFILL || '20s'), decode: toMs(__ENV.DEADLINE_DECODE || '40s') };
 
-const safe = __ENV.SAFE === 'true';
+const safe = __ENV.SAFE === 'true'; // every request safe to fail over
 const failed = new Counter('failed');
 
+const warmDuration = __ENV.WARM_DURATION || '10m';
 const scenarios = {
-  warmup: { executor: 'per-vu-iterations', vus: 1, iterations: 6, maxDuration: '15m' },
-  closed: { executor: 'constant-vus', vus: Number(__ENV.VUS || 4), duration },
-  rate: {
-    executor: 'constant-arrival-rate',
-    rate: Math.round(Number(__ENV.RATE || 0.4) * 3600),
-    timeUnit: '1h',
-    duration,
-    preAllocatedVUs: 50,
+  warmup: { warmup: { executor: 'per-vu-iterations', vus: 1, iterations: 6, maxDuration: '15m' } },
+  closed: { closed: { executor: 'constant-vus', vus: Number(__ENV.VUS || 4), duration } },
+  rate: { rate: arrivals(__ENV.RATE || 0.4, duration) },
+  staged: {
+    warm: arrivals(__ENV.WARM_RATE || 0.2, warmDuration),
+    load: { ...arrivals(__ENV.RATE || 0.4, duration), startTime: warmDuration },
   },
 };
 if (!scenarios[mode]) {
-  throw new Error(`MODE=${mode}, want warmup, closed or rate`);
+  throw new Error(`MODE=${mode}, want warmup, closed, rate or staged`);
+}
+for (const s of Object.values(scenarios[mode])) {
+  s.gracefulStop = '120s'; // requests in flight finish
 }
 
 export const options = {
-  scenarios: { [mode]: { ...scenarios[mode], gracefulStop: '120s' } }, // requests in flight finish
+  scenarios: scenarios[mode],
   summaryTrendStats: ['count', 'med', 'p(95)', 'p(99)', 'max'],
 };
+
+// arrivals offers rate requests a second for duration; maxVUs covers a backlog up to the deadline.
+function arrivals(rate, duration) {
+  return {
+    executor: 'constant-arrival-rate',
+    rate: Math.round(Number(rate) * 3600),
+    timeUnit: '1h',
+    duration,
+    preAllocatedVUs: 50,
+    maxVUs: 150,
+  };
+}
 
 export default function () {
   const cls = classes[exec.scenario.iterationInTest % classes.length];

@@ -1,4 +1,4 @@
-// Command placement reports k6 runs of experiments 3 and 2a: goodput, latency per class, failures.
+// Command placement reports k6 runs of experiments 2a, 2b and 3: goodput, latency, failures.
 // Give all runs of one config together; each file is one run.
 // With -bins, it writes goodput per bin of finish time for every run as CSV instead.
 //
@@ -22,6 +22,7 @@ func main() {
 	flag.Var(cfg.deadline, "deadline", "deadline per class sent by the run, e.g. prefill=20s,decode=40s")
 	flag.Var(cfg.alone, "alone", "alone median per class from calibrate, e.g. prefill=3946ms,decode=7981ms")
 	flag.DurationVar(&cfg.bins, "bins", 0, "write goodput per bin of this width as CSV instead of the report")
+	flag.StringVar(&cfg.scenario, "scenario", "", "k6 scenario to report, e.g. load; empty reports all")
 	flag.Parse()
 	if err := report(os.Stdout, cfg, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "placement:", err)
@@ -42,7 +43,7 @@ func report(w io.Writer, cfg config, paths []string) error {
 		if err != nil {
 			return err
 		}
-		r, err := parse(f)
+		r, err := parse(f, cfg.scenario)
 		f.Close()
 		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)

@@ -10,7 +10,11 @@ import (
 const header = "metric_name,timestamp,metric_value,check,error,error_code,expected_response,group,method,name,proto,scenario,service,status,subproto,tls_version,url,extra_tags,metadata\n"
 
 func row(metric, value, status, tags string) string {
-	return metric + ",2026-12-13T07:01:53.8455246+07:00," + value + ",,,,,,POST,,,rate,," + status + ",,,," + tags + ",\n"
+	return scenarioRow("rate", metric, value, status, tags)
+}
+
+func scenarioRow(scenario, metric, value, status, tags string) string {
+	return metric + ",2026-12-13T07:01:53.8455246+07:00," + value + ",,,,,,POST,,," + scenario + ",," + status + ",,,," + tags + ",\n"
 }
 
 func req(class string, ms float64, status string) request {
@@ -33,7 +37,7 @@ func TestParseKeepsClassAndFailures(t *testing.T) {
 		row("failed", "1", "", "reason=status_504&class=decode") +
 		row("failed", "1", "", "reason=queue_full&class=decode") +
 		row("failed", "1", "", "class=decode&reason=queue_full")
-	r, err := parse(strings.NewReader(csv))
+	r, err := parse(strings.NewReader(csv), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +52,26 @@ func TestParseKeepsClassAndFailures(t *testing.T) {
 	}
 }
 
+func TestParseKeepsOnlyTheScenario(t *testing.T) {
+	csv := header +
+		scenarioRow("warm", "http_req_duration", "4000", "200", "class=prefill") +
+		scenarioRow("warm", "failed", "1", "", "reason=queue_full&class=prefill") +
+		scenarioRow("load", "http_req_duration", "9000", "200", "class=decode") +
+		scenarioRow("load", "failed", "1", "", "reason=queue_wait&class=decode")
+	r, err := parse(strings.NewReader(csv), "load")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.requests) != 1 || r.requests[0].class != "decode" {
+		t.Fatalf("requests %v, want the load decode only", r.requests)
+	}
+	if len(r.failed) != 1 || r.failed[[2]string{"decode", "queue_wait"}] != 1 {
+		t.Fatalf("failed %v, want the load failure only", r.failed)
+	}
+}
+
 func TestParseNeedsClassTag(t *testing.T) {
-	if _, err := parse(strings.NewReader(header + row("http_req_duration", "5", "200", ""))); err == nil {
+	if _, err := parse(strings.NewReader(header+row("http_req_duration", "5", "200", "")), ""); err == nil {
 		t.Fatal("row without a class accepted")
 	}
 }
