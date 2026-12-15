@@ -245,6 +245,9 @@ one() {
   from=$(date -u -d "@$((since + $(secs "${wdur:-0s}")))" +%FT%TZ) # start of the measured load
   load "$arm" "$OUT/run-$tag.csv" "$dur" "$wdur"
   touch "$stop"
+  # A stuck logger must not hold the series: give the loggers 15 s, then stop them.
+  for _ in $(seq 15); do [ -z "$(jobs -rp)" ] && break; sleep 1; done
+  kill $(jobs -rp) 2> /dev/null
   wait
   rm -f "$stop"
 
