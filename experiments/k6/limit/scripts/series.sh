@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Experiment 2b series: X from a closed loop, then each arm in order, warm at X/2 and loaded at 2X.
-# Invalid: an ejection, a dropped iteration, swap-in over SWAPIN_MAX, a non-200 in X, few warm 200s.
+# Experiment 2b series: X from a warmed closed loop, then each arm in order, warm X/2, load 2X.
+# Invalid: ejection, dropped iteration, swap-in over SWAPIN_MAX, X errors but 504, few warm 200s.
 # Stops at an invalid run or at OUTDIR/STOP; X and p99 come from OUTDIR/params.txt when it exists.
 #
 #   series.sh ollama OUTDIR "smoke static gradient"           smoke: a short gradient run, discarded
@@ -30,7 +30,7 @@ ollama)
   DP=21s DD=39s # 5x alone (calibrate), rounded up as in exp 3
   ALONE=prefill=4017ms,decode=7710ms
   WARMUP_DURATION=${WARMUP_DURATION:-5m} # unmeasured load before X, so X starts on a warm VM
-  X_DURATION=${X_DURATION:-10m}
+  X_WARM=5m X_DURATION=${X_DURATION:-10m} # one closed loop, measured after X_WARM
   WARM=${WARM:-10m} DURATION=${DURATION:-20m}
   SMOKE_WARM=10m SMOKE_DURATION=5m
   WINDOW=5m
@@ -44,7 +44,7 @@ fakeworker)
   DP=2s DD=4s
   ALONE=prefill=400ms,decode=800ms
   WARMUP_DURATION=0
-  X_DURATION=${X_DURATION:-1m}
+  X_WARM=20s X_DURATION=${X_DURATION:-1m}
   WARM=${WARM:-30s} DURATION=${DURATION:-2m}
   SMOKE_WARM=30s SMOKE_DURATION=1m
   WINDOW=10s
@@ -162,32 +162,30 @@ reset() {
   echo "settled in $((SECONDS - t0)) s, swap-in $(($(pswpin) - p0)) pages, host $(hostmb) MB"
 }
 
-# load runs k6 for arm $1 into CSV $2: closed for $3 for warmup and x, else warm $4 then load $3.
+# load runs k6 for arm $1 into CSV $2, closed for warmup and x, else at a rate; warm $4, load $3.
 load() {
   local mode=staged
-  case $1 in warmup | x) mode=closed ;; esac
+  case $1 in warmup) mode=closed ;; x) mode=closed-staged ;; esac
   (cd experiments/k6 && K6_CSV_TIME_FORMAT=rfc3339_nano k6 run -q -e MODE=$mode -e VUS=4 \
     -e WARM_RATE="${WARM_RATE:-1}" -e WARM_DURATION="${4:-1s}" -e RATE="${RATE:-1}" -e DURATION="$3" \
     -e DEADLINE_PREFILL="$DP" -e DEADLINE_DECODE="$DD" \
     --out csv="$2" placement.js 2>&1 | grep -E "http_req_duration|http_req_failed|dropped")
 }
 
-# rows prints scenario, class, value and status of every http_req_duration row of k6 CSV $1.
+# rows prints phase, class, value and status of every http_req_duration row of k6 CSV $1.
 rows() {
-  awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
-    $col["metric_name"] == "http_req_duration" {
-      match($col["extra_tags"], /class=[a-z]+/)
-      print $col["scenario"], substr($col["extra_tags"], RSTART + 6, RLENGTH - 6), $col["metric_value"], $col["status"]
-    }' "$1"
+  awk -F, 'function tag(k) { return match($col["extra_tags"], k "=[a-z]+") ? substr($col["extra_tags"], RSTART + length(k) + 1, RLENGTH - length(k) - 1) : "" }
+    NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+    $col["metric_name"] == "http_req_duration" { print tag("phase"), tag("class"), $col["metric_value"], $col["status"] }' "$1"
 }
 
-# p99 prints the nearest-rank p99 in ms of the 200s of class $2 in k6 CSV $1.
+# p99 prints the nearest-rank p99 in ms of the load-phase 200s of class $2 in k6 CSV $1.
 p99() {
-  rows "$1" | awk -v c="$2" '$2 == c && $4 == 200 { print $3 }' | sort -n |
+  rows "$1" | awk -v c="$2" '$1 == "load" && $2 == c && $4 == 200 { print $3 }' | sort -n |
     awk '{ v[NR] = $1 } END { i = int(NR * 0.99); if (i < NR * 0.99) i++; printf "%d", v[i] }'
 }
 
-# warmed prints the fewest 200s of one class in the warm scenario of k6 CSV $1.
+# warmed prints the fewest 200s of one class in the warm phase of k6 CSV $1.
 warmed() {
   rows "$1" | awk '$1 == "warm" && $4 == 200 { n[$2]++ }
     END { m = n["prefill"] + 0; if (n["decode"] + 0 < m) m = n["decode"] + 0; print m }'
@@ -209,7 +207,7 @@ report() {
 
 # one runs arm $1 as run $2, loaded for $3 after a warm phase of $4, and fails if invalid.
 one() {
-  local arm=$1 tag=$2 dur=$3 wdur=${4:-} stop="$OUT/.stop-$2" since from in0=0 swapin=0 why="" n
+  local arm=$1 tag=$2 dur=$3 wdur=${4:-} stop="${TMPDIR:-/tmp}/wpcp-limit-$$-$2" since from in0=0 swapin=0 why="" n
   echo
   echo "######## run $tag $(date +%T)"
   [ -e "$OUT/STOP" ] && { echo "STOP: $OUT/STOP found"; return 1; }
@@ -244,23 +242,23 @@ one() {
   since=$(date -u +%s)
   from=$(date -u -d "@$((since + $(secs "${wdur:-0s}")))" +%FT%TZ) # start of the measured load
   load "$arm" "$OUT/run-$tag.csv" "$dur" "$wdur"
+  # The stop file stays, so a logger that was stuck still ends when it moves again.
   touch "$stop"
-  # A stuck logger must not hold the series: give the loggers 15 s, then stop them.
+  # A stuck logger must not hold the series: give the loggers 15 s, then go on without them.
   for _ in $(seq 15); do [ -z "$(jobs -rp)" ] && break; sleep 1; done
-  kill $(jobs -rp) 2> /dev/null
-  wait
-  rm -f "$stop"
 
   $C logs wpcp > "$OUT/proxy-$tag.log" 2>&1
   ejects=$($C logs --since "$(date -u -d "@$since" +%FT%TZ)" wpcp 2>&1 | grep -c 'health: ejected')
   drops=$(dropped "$OUT/run-$tag.csv")
   [ "$POOL" = ollama ] && swapin=$(($(pswpin) - in0))
   if [ -n "$wdur" ]; then
-    report "$dur" -scenario load "$OUT/run-$tag.csv" | sed -n '5,9p'
+    report "$dur" -phase load "$OUT/run-$tag.csv" | sed -n '5,9p'
     echo "limit changes in the load $($C logs --since "$from" wpcp 2>&1 | grep -c 'wpcp: limit ')," \
       "warm 200s of the scarcer class $(warmed "$OUT/run-$tag.csv")"
     echo "load from $from: $("$PYTHON" experiments/k6/limit/scripts/limits.py "$from" "$OUT/state-$tag.jsonl")"
-    [ "$(warmed "$OUT/run-$tag.csv")" -ge "$MIN_WARM" ] || why="$why warm 200s under $MIN_WARM"
+    if [ "$arm" != x ] && [ "$(warmed "$OUT/run-$tag.csv")" -lt "$MIN_WARM" ]; then
+      why="$why warm 200s under $MIN_WARM"
+    fi
   else
     report "$dur" "$OUT/run-$tag.csv" | sed -n '5,9p'
   fi
@@ -270,8 +268,9 @@ one() {
   if [ "$SWAPIN_MAX" -gt 0 ] && [ "$swapin" -gt "$SWAPIN_MAX" ]; then
     why="$why swap-in $swapin pages"
   fi
-  if [ "$arm" = x ] && rows "$OUT/run-$tag.csv" | grep -qv ' 200$'; then
-    why="$why non-200 in X"
+  # A 504 ran into its deadline and only lowers X; any other error makes X invalid.
+  if [ "$arm" = x ] && rows "$OUT/run-$tag.csv" | awk '$1 == "load" && $4 != 200 && $4 != 504' | grep -q .; then
+    why="$why errors other than 504 in X"
   fi
   [ "$arm" = warmup ] && return 0 # its only job is to page the VM in
   [ -z "$why" ] && return 0
@@ -286,17 +285,19 @@ commitfile=$OUT/commit.txt
 echo "commit $COMMIT ($(grep -c "^dirty" "$commitfile") changed files)"
 echo "######## build $(date +%T)"
 $C build -q || exit 1
+# A pool left up keeps model file pages in the VM; starting it from down gives that memory back.
+[ "$POOL" = ollama ] && $C down -t 0 > /dev/null 2>&1
 env $(proxy_env x) $C up -d --no-build > /dev/null 2>&1
 
+if [ "$WARMUP_DURATION" != 0 ]; then
+  one warmup "warmup-$START" "$WARMUP_DURATION" || exit 1
+fi
 if [ -s "$OUT/params.txt" ]; then
   read -r X P99P P99D < <(awk '{ print $2, $4, $6 }' "$OUT/params.txt")
   echo "X and p99 from params.txt"
 else
-  if [ "$WARMUP_DURATION" != 0 ]; then
-    one warmup warmup "$WARMUP_DURATION" || exit 1
-  fi
-  one x x "$X_DURATION" || exit 1
-  X=$(report "$X_DURATION" "$OUT/run-x.csv" | sed -n 's/.*: goodput \([0-9.]*\)\/s of.*/\1/p')
+  one x x "$X_DURATION" "$X_WARM" || exit 1
+  X=$(report "$X_DURATION" -phase load "$OUT/run-x.csv" | sed -n 's/.*: goodput \([0-9.]*\)\/s of.*/\1/p')
   P99P=$(p99 "$OUT/run-x.csv" prefill)
   P99D=$(p99 "$OUT/run-x.csv" decode)
 fi
@@ -330,7 +331,7 @@ echo
 echo "######## report $(date +%T)"
 for arm in static gradient; do
   files=$(ls "$OUT"/run-*-"$arm".csv 2> /dev/null)
-  [ -n "$files" ] && report "$DURATION" -scenario load $files
+  [ -n "$files" ] && report "$DURATION" -phase load $files
 done
 files=$(ls "$OUT"/run-*-static.csv "$OUT"/run-*-gradient.csv 2> /dev/null | sort -V)
-[ -n "$files" ] && report "$DURATION" -scenario load -bins "$BIN" $files > "$OUT/bins.csv"
+[ -n "$files" ] && report "$DURATION" -phase load -bins "$BIN" $files > "$OUT/bins.csv"

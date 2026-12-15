@@ -23,7 +23,7 @@ type config struct {
 	deadline classDurations
 	alone    classDurations
 	bins     time.Duration // zero for the report
-	scenario string        // k6 scenario to keep; empty keeps all
+	phase    string        // phase tag to keep; empty keeps all
 }
 
 // check needs a deadline and an alone median for every class, and nothing else.
@@ -69,8 +69,8 @@ type run struct {
 	failed   map[[2]string]int // class, reason
 }
 
-// parse reads request durations and failure counts of scenario, or of all when empty, by class.
-func parse(r io.Reader, scenario string) (run, error) {
+// parse reads request durations and failure counts of phase, or of all when empty, by class.
+func parse(r io.Reader, phase string) (run, error) {
 	cr := csv.NewReader(r)
 	header, err := cr.Read()
 	if err != nil {
@@ -80,7 +80,7 @@ func parse(r io.Reader, scenario string) (run, error) {
 	for i, name := range header {
 		col[name] = i
 	}
-	for _, name := range []string{"metric_name", "timestamp", "metric_value", "scenario", "status", "extra_tags"} {
+	for _, name := range []string{"metric_name", "timestamp", "metric_value", "status", "extra_tags"} {
 		if _, ok := col[name]; !ok {
 			return run{}, fmt.Errorf("missing column %q", name)
 		}
@@ -98,12 +98,12 @@ func parse(r io.Reader, scenario string) (run, error) {
 		if metric != "http_req_duration" && metric != "failed" {
 			continue
 		}
-		if scenario != "" && rec[col["scenario"]] != scenario {
-			continue
-		}
 		tags, err := url.ParseQuery(rec[col["extra_tags"]])
 		if err != nil {
 			return run{}, fmt.Errorf("extra_tags %q: %w", rec[col["extra_tags"]], err)
+		}
+		if phase != "" && tags.Get("phase") != phase {
+			continue
 		}
 		class := tags.Get("class")
 		if class == "" {

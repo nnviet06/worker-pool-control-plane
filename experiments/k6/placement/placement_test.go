@@ -10,11 +10,7 @@ import (
 const header = "metric_name,timestamp,metric_value,check,error,error_code,expected_response,group,method,name,proto,scenario,service,status,subproto,tls_version,url,extra_tags,metadata\n"
 
 func row(metric, value, status, tags string) string {
-	return scenarioRow("rate", metric, value, status, tags)
-}
-
-func scenarioRow(scenario, metric, value, status, tags string) string {
-	return metric + ",2026-12-13T07:01:53.8455246+07:00," + value + ",,,,,,POST,,," + scenario + ",," + status + ",,,," + tags + ",\n"
+	return metric + ",2026-12-13T07:01:53.8455246+07:00," + value + ",,,,,,POST,,,rate,," + status + ",,,," + tags + ",\n"
 }
 
 func req(class string, ms float64, status string) request {
@@ -52,12 +48,12 @@ func TestParseKeepsClassAndFailures(t *testing.T) {
 	}
 }
 
-func TestParseKeepsOnlyTheScenario(t *testing.T) {
+func TestParseKeepsOnlyThePhase(t *testing.T) {
 	csv := header +
-		scenarioRow("warm", "http_req_duration", "4000", "200", "class=prefill") +
-		scenarioRow("warm", "failed", "1", "", "reason=queue_full&class=prefill") +
-		scenarioRow("load", "http_req_duration", "9000", "200", "class=decode") +
-		scenarioRow("load", "failed", "1", "", "reason=queue_wait&class=decode")
+		row("http_req_duration", "4000", "200", "class=prefill&phase=warm") +
+		row("failed", "1", "", "reason=queue_full&class=prefill&phase=warm") +
+		row("http_req_duration", "9000", "200", "class=decode&phase=load") +
+		row("failed", "1", "", "reason=queue_wait&class=decode&phase=load")
 	r, err := parse(strings.NewReader(csv), "load")
 	if err != nil {
 		t.Fatal(err)

@@ -22,7 +22,7 @@ func main() {
 	flag.Var(cfg.deadline, "deadline", "deadline per class sent by the run, e.g. prefill=20s,decode=40s")
 	flag.Var(cfg.alone, "alone", "alone median per class from calibrate, e.g. prefill=3946ms,decode=7981ms")
 	flag.DurationVar(&cfg.bins, "bins", 0, "write goodput per bin of this width as CSV instead of the report")
-	flag.StringVar(&cfg.scenario, "scenario", "", "k6 scenario to report, e.g. load; empty reports all")
+	flag.StringVar(&cfg.phase, "phase", "", "phase tag to report, e.g. load; empty reports all")
 	flag.Parse()
 	if err := report(os.Stdout, cfg, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "placement:", err)
@@ -43,7 +43,7 @@ func report(w io.Writer, cfg config, paths []string) error {
 		if err != nil {
 			return err
 		}
-		r, err := parse(f, cfg.scenario)
+		r, err := parse(f, cfg.phase)
 		f.Close()
 		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)
