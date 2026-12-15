@@ -165,7 +165,7 @@ func TestClassDefaults(t *testing.T) {
 		exec := answer(ok)
 		sent := time.Now()
 		serve(setupWith(c, exec).h, "", map[string]string{headerClass: tc.class})
-		if budget := exec.deadline.Sub(sent); budget < tc.deadline-time.Second || budget > tc.deadline {
+		if budget := exec.deadline.Sub(sent); budget < tc.deadline || budget > tc.deadline+time.Second {
 			t.Errorf("%s: deadline %v after arrival, want %v", tc.class, budget, tc.deadline)
 		}
 		if exec.attempt != tc.attempt {
