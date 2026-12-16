@@ -136,6 +136,21 @@ func TestEjectsAfterConsecutiveFailures(t *testing.T) {
 	}
 }
 
+func TestOnEjectCalledOncePerEjection(t *testing.T) {
+	var ejected []string
+	cfg := cfg
+	cfg.OnEject = func(id string) { ejected = append(ejected, id) }
+	c := NewChecker(cfg, newClock().now)
+	w := pool.NewWorker("a", 2)
+	c.Add(context.Background(), w, &prober{})
+	for range 2 * cfg.EjectAfter {
+		c.ReportFailure(w) // failures while ejected do not count
+	}
+	if len(ejected) != 1 || ejected[0] != "a" {
+		t.Fatalf("OnEject calls = %v, want one for a", ejected)
+	}
+}
+
 func TestProbeSuccessKeepsRequestFailures(t *testing.T) {
 	c, w, _, _ := setup()
 	c.ReportFailure(w)

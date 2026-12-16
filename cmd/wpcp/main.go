@@ -20,6 +20,7 @@ import (
 	"github.com/nnviet06/worker-pool-control-plane/internal/picker"
 	"github.com/nnviet06/worker-pool-control-plane/internal/pool"
 	"github.com/nnviet06/worker-pool-control-plane/internal/queue"
+	"github.com/nnviet06/worker-pool-control-plane/internal/telemetry"
 	"github.com/nnviet06/worker-pool-control-plane/internal/transport"
 )
 
@@ -54,7 +55,7 @@ func main() {
 	}
 	var cfg config
 	flag.StringVar(&cfg.listen, "listen", "127.0.0.1:8080", "proxy listen address")
-	flag.StringVar(&cfg.admin, "admin", "127.0.0.1:9090", "admin listen address for /debug/state")
+	flag.StringVar(&cfg.admin, "admin", "127.0.0.1:9090", "admin listen address for /metrics and /debug/state")
 	flag.Var(&cfg.workers, "workers", "worker list, e.g. a=127.0.0.1:50051,b=127.0.0.1:50052")
 	flag.IntVar(&cfg.cap, "cap", 2, "requests each worker runs at once")
 	flag.IntVar(&cfg.queue.Capacity, "queue", 16, "queue capacity")
@@ -110,16 +111,18 @@ func run(cfg config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	checker := health.NewChecker(cfg.health, time.Now)
 	p := pool.New()
 	lim, err := newLimiter(cfg.limiterName, len(cfg.workers), cfg.cap, cfg.limitTolerance, cfg.limitWindow)
 	if err != nil {
 		return err
 	}
 	ctrl := admission.New(p, picker.New(p, cfg.scorer), lim, cfg.queue, time.Now)
+	metrics := telemetry.New(p, ctrl)
+	cfg.health.OnEject = metrics.Ejected
+	checker := health.NewChecker(cfg.health, time.Now)
 	dial := func(addr string) (client, error) { return transport.Dial(addr) }
 	bounds := func(workers, slots int) { setBounds(lim, workers, slots) }
-	set := newWorkerSet(ctx, cfg.cap, dial, p, checker, ctrl, bounds)
+	set := newWorkerSet(ctx, cfg.cap, dial, p, checker, ctrl, bounds, metrics)
 	defer set.Close()
 	src := make(discovery.Static, len(cfg.workers))
 	for i, w := range cfg.workers {
@@ -135,9 +138,10 @@ func run(cfg config) error {
 	log.Printf("wpcp: %d workers, limiter %s, limit %d, scorer %s", len(cfg.workers), cfg.limiterName, lim.Limit(), cfg.scorerName)
 
 	proxyMux := http.NewServeMux()
-	budget := health.NewBudget(cfg.budgetFloor, cfg.budgetFraction, ctrl.InFlight)
-	proxyMux.Handle("POST /", ingress.New(cfg.ingress, ctrl, set, checker, budget))
+	budget := metrics.Budget(health.NewBudget(cfg.budgetFloor, cfg.budgetFraction, ctrl.InFlight))
+	proxyMux.Handle("POST /", metrics.Wrap(ingress.New(cfg.ingress, ctrl, set, checker, budget)))
 	adminMux := http.NewServeMux()
+	adminMux.Handle("GET /metrics", metrics.Handler())
 	adminMux.HandleFunc("GET /debug/state", debugState(p, ctrl))
 
 	servers := []*http.Server{

@@ -249,8 +249,8 @@ func TestRejectionCarriesReason(t *testing.T) {
 	e := setup(answer(ok))
 	e.workers[0].SetLive(false)
 	rec := serve(e.h, "", nil)
-	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get(headerReason) != string(queue.ReasonNoWorker) {
-		t.Fatalf("got %d reason %q", rec.Code, rec.Header().Get(headerReason))
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get(HeaderReason) != string(queue.ReasonNoWorker) {
+		t.Fatalf("got %d reason %q", rec.Code, rec.Header().Get(HeaderReason))
 	}
 }
 
@@ -266,8 +266,8 @@ func TestWorkerErrorsWithoutFailover(t *testing.T) {
 	} {
 		e := setup(fail(tc.code))
 		rec := serve(e.h, "", nil)
-		if rec.Code != tc.want || rec.Header().Get(headerReason) != "" {
-			t.Errorf("%v: got %d reason %q, want %d and no reason", tc.code, rec.Code, rec.Header().Get(headerReason), tc.want)
+		if rec.Code != tc.want || rec.Header().Get(HeaderReason) != "" {
+			t.Errorf("%v: got %d reason %q, want %d and no reason", tc.code, rec.Code, rec.Header().Get(HeaderReason), tc.want)
 		}
 		if e.ctrl.InFlight() != 0 || e.health.failures != tc.failures {
 			t.Errorf("%v: in flight %d, failures reported %d, want %d", tc.code, e.ctrl.InFlight(), e.health.failures, tc.failures)
@@ -323,8 +323,8 @@ func TestFailoverBudgetSpent(t *testing.T) {
 	e := setup(fail(codes.Unavailable), fail(codes.Unavailable))
 	e.budget.room = 0
 	rec := serve(e.h, "", safe)
-	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get(headerReason) != string(queue.ReasonFailoverBudget) {
-		t.Fatalf("got %d reason %q", rec.Code, rec.Header().Get(headerReason))
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get(HeaderReason) != string(queue.ReasonFailoverBudget) {
+		t.Fatalf("got %d reason %q", rec.Code, rec.Header().Get(HeaderReason))
 	}
 }
 
@@ -430,10 +430,10 @@ func TestBudgetFloorCoversOneWorkerDeath(t *testing.T) {
 			rec := <-ch
 			switch {
 			case rec.Code == http.StatusOK:
-			case rec.Code == http.StatusServiceUnavailable && rec.Header().Get(headerReason) == string(queue.ReasonFailoverBudget):
+			case rec.Code == http.StatusServiceUnavailable && rec.Header().Get(HeaderReason) == string(queue.ReasonFailoverBudget):
 				rejected++
 			default:
-				t.Fatalf("floor %d: got %d reason %q", tc.floor, rec.Code, rec.Header().Get(headerReason))
+				t.Fatalf("floor %d: got %d reason %q", tc.floor, rec.Code, rec.Header().Get(HeaderReason))
 			}
 		}
 		if rejected != tc.rejected {

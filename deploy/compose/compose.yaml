@@ -54,3 +54,36 @@ services:
     container_name: fakeworker-b
     ports:
       - "127.0.0.1:8082:8081"
+
+  # Profile observability: Prometheus on :9091, Grafana on :3000, down during measured runs.
+  # ollama.yaml has no such profile; next to Ollama the two would need cpuset 0-1,14-15, off the workers.
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    container_name: wpcp-prometheus
+    profiles: [observability]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9091:9090" # host 9090 is the proxy's admin port
+    depends_on:
+      - wpcp
+
+  grafana:
+    image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
+    container_name: wpcp-grafana
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/wpcp.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./observability/datasources.yaml:/etc/grafana/provisioning/datasources/wpcp.yaml:ro
+      - ./observability/dashboards.yaml:/etc/grafana/provisioning/dashboards/wpcp.yaml:ro
+      - ./observability/wpcp.json:/etc/grafana/dashboards/wpcp.json:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus

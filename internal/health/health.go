@@ -26,6 +26,8 @@ type Config struct {
 	// EjectFor is the first ejection period, doubled on each further ejection up to EjectMax.
 	EjectFor time.Duration
 	EjectMax time.Duration
+	// OnEject, if set, is called with the worker's ID on each ejection, under the checker's lock.
+	OnEject func(id string)
 }
 
 // Validate rejects settings that would eject on nothing, never re-admit, or divide by zero.
@@ -193,6 +195,9 @@ func (c *Checker) failLocked(t *target, failures *int) {
 	t.ejectedUntil = c.now().Add(d)
 	t.worker.SetLive(false)
 	log.Printf("health: ejected %s for %v", t.worker.ID(), d)
+	if c.cfg.OnEject != nil {
+		c.cfg.OnEject(t.worker.ID())
+	}
 }
 
 // probeSucceededLocked resets probe failures and admits a worker whose ejection period is over.

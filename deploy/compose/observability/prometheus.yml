@@ -1,0 +1,8 @@
+# Scrapes the proxy's admin port for the observability profile; dashboards only.
+global:
+  scrape_interval: 1s # a short fakeworker load lasts minutes
+
+scrape_configs:
+  - job_name: wpcp
+    static_configs:
+      - targets: ["wpcp:9090"]
