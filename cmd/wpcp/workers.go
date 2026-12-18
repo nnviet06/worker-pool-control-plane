@@ -1,9 +1,39 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/nnviet06/worker-pool-control-plane/internal/discovery"
 )
+
+// newSource builds the worker source named by -discovery.
+func newSource(name string, workers workersFlag, service, port string) (discovery.Source, error) {
+	switch name {
+	case "static":
+		if len(workers) == 0 {
+			return nil, errors.New("-workers is required with -discovery static")
+		}
+		if service != "" {
+			return nil, errors.New("-k8s-service is only for -discovery kubernetes")
+		}
+		src := make(discovery.Static, len(workers))
+		for i, w := range workers {
+			src[i] = discovery.Endpoint{ID: w.id, Addr: w.addr}
+		}
+		return src, nil
+	case "kubernetes":
+		if len(workers) > 0 {
+			return nil, errors.New("-workers is only for -discovery static")
+		}
+		if service == "" || port == "" {
+			return nil, errors.New("-k8s-service and -k8s-port are required with -discovery kubernetes")
+		}
+		return discovery.InCluster(service, port)
+	}
+	return nil, fmt.Errorf("-discovery %q, want static or kubernetes", name)
+}
 
 type workerAddr struct {
 	id, addr string

@@ -1,4 +1,4 @@
-// Package discovery reports which workers exist: a static list here, other sources behind Source.
+// Package discovery reports which workers exist: a static list, or the EndpointSlices of a Service.
 package discovery
 
 import (

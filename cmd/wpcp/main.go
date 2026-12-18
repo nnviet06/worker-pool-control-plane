@@ -33,7 +33,11 @@ const (
 
 type config struct {
 	listen, admin  string
+	discoveryName  string
 	workers        workersFlag
+	k8sService     string
+	k8sPort        string
+	source         discovery.Source
 	cap            int
 	queue          queue.Config
 	ingress        ingress.Config
@@ -59,7 +63,10 @@ func main() {
 	var cfg config
 	flag.StringVar(&cfg.listen, "listen", "127.0.0.1:8080", "proxy listen address")
 	flag.StringVar(&cfg.admin, "admin", "127.0.0.1:9090", "admin listen address for /metrics and /debug/state")
+	flag.StringVar(&cfg.discoveryName, "discovery", "static", "worker source: static (-workers) or kubernetes (-k8s-service)")
 	flag.Var(&cfg.workers, "workers", "worker list, e.g. a=127.0.0.1:50051,b=127.0.0.1:50052")
+	flag.StringVar(&cfg.k8sService, "k8s-service", "", "Service in the proxy's namespace whose ready endpoints are the workers")
+	flag.StringVar(&cfg.k8sPort, "k8s-port", "grpc", "name of the workers' gRPC port in that Service")
 	flag.IntVar(&cfg.cap, "cap", 2, "requests each worker runs at once")
 	flag.IntVar(&cfg.queue.Capacity, "queue", 16, "queue capacity")
 	flag.DurationVar(&cfg.queue.MaxWait, "max-queue-wait", 2*time.Second, "longest a request may wait in the queue")
@@ -86,9 +93,6 @@ func main() {
 	flag.Parse()
 	cfg.ingress.SendFloor = cfg.queue.SendFloor
 	cfg.ingress.Classes = classTimeouts(cfg.classDeadline, cfg.classAttempt)
-	if len(cfg.workers) == 0 {
-		log.Fatal("wpcp: -workers is required")
-	}
 	if cfg.sweep <= 0 {
 		log.Fatal("wpcp: -sweep must be positive")
 	}
@@ -104,6 +108,9 @@ func main() {
 	}
 	var err error
 	if cfg.scorer, err = newScorer(cfg.scorerName, cfg.slowdownPath, cfg.cap); err != nil {
+		log.Fatal("wpcp: ", err)
+	}
+	if cfg.source, err = newSource(cfg.discoveryName, cfg.workers, cfg.k8sService, cfg.k8sPort); err != nil {
 		log.Fatal("wpcp: ", err)
 	}
 	if err := run(cfg); err != nil {
@@ -128,18 +135,14 @@ func run(cfg config) error {
 	bounds := func(workers, slots int) { setBounds(lim, workers, slots) }
 	set := newWorkerSet(ctx, cfg.cap, dial, p, checker, ctrl, bounds, metrics)
 	defer set.Close()
-	src := make(discovery.Static, len(cfg.workers))
-	for i, w := range cfg.workers {
-		src[i] = discovery.Endpoint{ID: w.id, Addr: w.addr}
-	}
 	go func() {
-		if err := src.Watch(ctx, set.Apply); err != nil {
+		if err := cfg.source.Watch(ctx, set.Apply); err != nil {
 			log.Print("wpcp: discovery: ", err)
 		}
 	}()
 	go checker.Run(ctx)
 	go ctrl.Run(ctx, cfg.sweep)
-	log.Printf("wpcp: %d workers, limiter %s, limit %d, scorer %s", len(cfg.workers), cfg.limiterName, lim.Limit(), cfg.scorerName)
+	log.Printf("wpcp: discovery %s, limiter %s, limit %d, scorer %s", cfg.discoveryName, cfg.limiterName, lim.Limit(), cfg.scorerName)
 
 	var tracer trace.Tracer
 	if cfg.otlpEndpoint != "" {
