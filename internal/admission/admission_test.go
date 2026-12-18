@@ -47,7 +47,7 @@ func acquireAsync(t *testing.T, ctx context.Context, c *Controller, deadline tim
 	before := c.Stats().Queued
 	ch := make(chan outcome, 1)
 	go func() {
-		w, err := c.Acquire(ctx, "x", deadline)
+		w, _, err := c.Acquire(ctx, "x", deadline)
 		ch <- outcome{w, err}
 	}()
 	waitFor(t, func() bool { return c.Stats().Queued > before })
@@ -75,7 +75,7 @@ func reason(err error) queue.Reason {
 func TestAcquireBelowLimitRunsAtOnce(t *testing.T) {
 	c := newController(newClock(), 1, pool.NewWorker("a", 2))
 	for range 2 {
-		if _, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute)); err != nil {
+		if _, _, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestAcquireBelowLimitRunsAtOnce(t *testing.T) {
 
 func TestQueuedRequestsRunInOrderOnRelease(t *testing.T) {
 	c := newController(newClock(), 2, pool.NewWorker("a", 1))
-	first, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	first, _, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	b := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
 	cc := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
 
@@ -108,12 +108,12 @@ func TestQueuedRequestsRunInOrderOnRelease(t *testing.T) {
 
 func TestAcquireFrontWaitsAheadAndIgnoresCapacity(t *testing.T) {
 	c := newController(newClock(), 1, pool.NewWorker("a", 1))
-	held, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	held, _, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	back := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
 
 	front := make(chan outcome, 1)
 	go func() {
-		w, err := c.AcquireFront(context.Background(), "x", t0.Add(time.Minute), nil)
+		w, _, err := c.AcquireFront(context.Background(), "x", t0.Add(time.Minute), nil)
 		front <- outcome{w, err}
 	}()
 	waitFor(t, func() bool { return c.Stats().Queued == 2 })
@@ -135,7 +135,7 @@ func TestAcquireFrontWaitsAheadAndIgnoresCapacity(t *testing.T) {
 func TestAcquireFrontWaitsForAnotherWorker(t *testing.T) {
 	a, b := pool.NewWorker("a", 1), pool.NewWorker("b", 1)
 	c := newController(newClock(), 1, a, b)
-	held, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	held, _, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	failed := a
 	if held == a {
 		failed = b
@@ -143,7 +143,7 @@ func TestAcquireFrontWaitsForAnotherWorker(t *testing.T) {
 
 	got := make(chan outcome, 1)
 	go func() {
-		w, err := c.AcquireFront(context.Background(), "x", t0.Add(time.Minute), failed)
+		w, _, err := c.AcquireFront(context.Background(), "x", t0.Add(time.Minute), failed)
 		got <- outcome{w, err}
 	}()
 	waitFor(t, func() bool { return c.Stats().Queued == 1 })
@@ -158,7 +158,7 @@ func TestRejectWhenQueueFull(t *testing.T) {
 	c := newController(newClock(), 1, pool.NewWorker("a", 1))
 	c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
-	_, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	_, _, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	if reason(err) != queue.ReasonQueueFull {
 		t.Fatalf("err = %v, want queue_full", err)
 	}
@@ -167,7 +167,7 @@ func TestRejectWhenQueueFull(t *testing.T) {
 func TestRejectWhenNoWorkerLive(t *testing.T) {
 	w := pool.NewWorker("a", 1)
 	w.SetLive(false)
-	_, err := newController(newClock(), 1, w).Acquire(context.Background(), "x", t0.Add(time.Minute))
+	_, _, err := newController(newClock(), 1, w).Acquire(context.Background(), "x", t0.Add(time.Minute))
 	if reason(err) != queue.ReasonNoWorker {
 		t.Fatalf("err = %v, want no_worker", err)
 	}
@@ -176,7 +176,7 @@ func TestRejectWhenNoWorkerLive(t *testing.T) {
 func TestDeadPoolDropsQueue(t *testing.T) {
 	a := pool.NewWorker("a", 1)
 	c := newController(newClock(), 1, a)
-	held, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	held, _, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	queued := acquireAsync(t, context.Background(), c, t0.Add(time.Minute))
 
 	a.SetLive(false)
@@ -189,7 +189,7 @@ func TestDeadPoolDropsQueue(t *testing.T) {
 func TestExpiredRequestIsDropped(t *testing.T) {
 	clk := newClock()
 	c := newController(clk, 1, pool.NewWorker("a", 1))
-	held, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	held, _, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	queued := acquireAsync(t, context.Background(), c, t0.Add(time.Second))
 
 	clk.advance(2 * time.Second)
@@ -204,7 +204,7 @@ func TestExpiredRequestIsDropped(t *testing.T) {
 
 func TestCancelledWaiterLeavesNoSlotBehind(t *testing.T) {
 	c := newController(newClock(), 1, pool.NewWorker("a", 1))
-	held, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	held, _, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	ctx, cancel := context.WithCancel(context.Background())
 	queued := acquireAsync(t, ctx, c, t0.Add(time.Minute))
 
@@ -224,7 +224,7 @@ func failoverAsync(t *testing.T, c *Controller, failed *pool.Worker) <-chan outc
 	before := c.Stats().Queued
 	ch := make(chan outcome, 1)
 	go func() {
-		w, err := c.AcquireFront(context.Background(), "x", t0.Add(time.Minute), failed)
+		w, _, err := c.AcquireFront(context.Background(), "x", t0.Add(time.Minute), failed)
 		ch <- outcome{w, err}
 	}()
 	waitFor(t, func() bool { return c.Stats().Queued > before })
@@ -245,8 +245,8 @@ func receive(t *testing.T, ch <-chan outcome) outcome {
 // holdBoth fills two cap-1 workers and returns the requests held on a and on b.
 func holdBoth(t *testing.T, c *Controller, a *pool.Worker) (onA, onB *pool.Worker) {
 	t.Helper()
-	w1, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
-	w2, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	w1, _, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	w2, _, _ := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	if w1 == a {
 		return w1, w2
 	}
@@ -282,7 +282,7 @@ func TestArrivalBehindStuckFailoverRunsAtOnce(t *testing.T) {
 
 	arrival := make(chan outcome, 1)
 	go func() {
-		w, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+		w, _, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 		arrival <- outcome{w, err}
 	}()
 	if got := receive(t, arrival); got.err != nil || got.w != a {
@@ -301,7 +301,7 @@ func TestCancelledWaiterFreesItsQueuePlace(t *testing.T) {
 	if q := c.Stats().Queued; q != 0 {
 		t.Fatalf("queued = %d after the client left", q)
 	}
-	if _, err := c.Acquire(ctx, "x", t0.Add(time.Minute)); reason(err) == queue.ReasonQueueFull {
+	if _, _, err := c.Acquire(ctx, "x", t0.Add(time.Minute)); reason(err) == queue.ReasonQueueFull {
 		t.Fatal("rejected as queue_full by a place the gone client still held")
 	}
 }
@@ -312,7 +312,7 @@ func TestConcurrentAcquireNeverExceedsLimit(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 200 {
 		wg.Go(func() {
-			w, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+			w, _, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 			if err != nil {
 				t.Error(err)
 				return
@@ -360,7 +360,7 @@ func TestReleaseObservesAnsweredRequestsOnly(t *testing.T) {
 	p := pool.New(pool.NewWorker("a", 1))
 	c := New(p, picker.New(p, picker.LeastInFlight{}), lim, queue.Config{Capacity: 4}, clk.now)
 
-	held, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+	held, _, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestRemoveBusyWorkerFreesTheLimit(t *testing.T) {
 	defer cancel()
 	var onA []*pool.Worker
 	for range 3 {
-		w, err := c.Acquire(ctx, "x", t0.Add(time.Minute))
+		w, _, err := c.Acquire(ctx, "x", t0.Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -408,7 +408,7 @@ func TestRemoveBusyWorkerFreesTheLimit(t *testing.T) {
 	defer stop()
 	var onB []*pool.Worker
 	for range 2 {
-		w, err := c.Acquire(short, "x", t0.Add(time.Minute))
+		w, _, err := c.Acquire(short, "x", t0.Add(time.Minute))
 		if err != nil || w != b {
 			t.Fatalf("Acquire while a drains = %v, %v; want b", w, err)
 		}
@@ -443,7 +443,7 @@ func TestRemoveDispatchesQueuedRequests(t *testing.T) {
 	b.SetLive(false)
 	var held []*pool.Worker
 	for range 2 {
-		w, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
+		w, _, err := c.Acquire(context.Background(), "x", t0.Add(time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -477,7 +477,7 @@ func TestAddRemoveUnderLoad(t *testing.T) {
 		wg.Go(func() {
 			for range 200 {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-				w, err := c.Acquire(ctx, "x", time.Now().Add(time.Minute))
+				w, _, err := c.Acquire(ctx, "x", time.Now().Add(time.Minute))
 				cancel()
 				if err == nil {
 					c.Release(w, "x", 0, false)

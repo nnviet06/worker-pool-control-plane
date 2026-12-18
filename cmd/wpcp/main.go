@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/nnviet06/worker-pool-control-plane/internal/admission"
 	"github.com/nnviet06/worker-pool-control-plane/internal/discovery"
 	"github.com/nnviet06/worker-pool-control-plane/internal/health"
@@ -47,6 +49,7 @@ type config struct {
 	limiterName    string
 	limitTolerance float64
 	limitWindow    time.Duration
+	otlpEndpoint   string
 }
 
 func main() {
@@ -79,6 +82,7 @@ func main() {
 	flag.StringVar(&cfg.limiterName, "limiter", "static", "admission limiter: static or gradient")
 	flag.Float64Var(&cfg.limitTolerance, "limit-tolerance", 1.5, "gradient limiter: rtt over baseline read as slowdown")
 	flag.DurationVar(&cfg.limitWindow, "limit-window", 2*time.Minute, "gradient limiter: baseline bucket length, the baseline spans one to two")
+	flag.StringVar(&cfg.otlpEndpoint, "otlp-endpoint", "", "OTLP gRPC address for request traces, e.g. tempo:4317; empty is off")
 	flag.Parse()
 	cfg.ingress.SendFloor = cfg.queue.SendFloor
 	cfg.ingress.Classes = classTimeouts(cfg.classDeadline, cfg.classAttempt)
@@ -137,9 +141,24 @@ func run(cfg config) error {
 	go ctrl.Run(ctx, cfg.sweep)
 	log.Printf("wpcp: %d workers, limiter %s, limit %d, scorer %s", len(cfg.workers), cfg.limiterName, lim.Limit(), cfg.scorerName)
 
+	var tracer trace.Tracer
+	if cfg.otlpEndpoint != "" {
+		t, flush, err := telemetry.Tracing(cfg.otlpEndpoint)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			defer cancel()
+			flush(ctx)
+		}()
+		tracer = t
+		log.Printf("wpcp: traces to %s", cfg.otlpEndpoint)
+	}
+
 	proxyMux := http.NewServeMux()
 	budget := metrics.Budget(health.NewBudget(cfg.budgetFloor, cfg.budgetFraction, ctrl.InFlight))
-	proxyMux.Handle("POST /", metrics.Wrap(ingress.New(cfg.ingress, ctrl, set, checker, budget)))
+	proxyMux.Handle("POST /", metrics.Wrap(ingress.New(cfg.ingress, ctrl, set, checker, budget, tracer)))
 	adminMux := http.NewServeMux()
 	adminMux.Handle("GET /metrics", metrics.Handler())
 	adminMux.HandleFunc("GET /debug/state", debugState(p, ctrl))

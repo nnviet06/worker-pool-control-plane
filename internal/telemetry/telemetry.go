@@ -1,6 +1,6 @@
-// Package telemetry exports the proxy's control-plane state and request outcomes to Prometheus.
+// Package telemetry exports control-plane state and outcomes to Prometheus, and traces over OTLP.
 // State is read at scrape time; outcomes are counted by wrappers and hooks around the core.
-// It is for dashboards only, never a source of published numbers.
+// It is for dashboards and traces only, never a source of published numbers.
 package telemetry
 
 import (

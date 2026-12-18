@@ -4,6 +4,7 @@ package picker
 import (
 	"errors"
 	"math/rand/v2"
+	"time"
 
 	"github.com/nnviet06/worker-pool-control-plane/internal/picker/slowdown"
 	"github.com/nnviet06/worker-pool-control-plane/internal/pool"
@@ -43,6 +44,21 @@ var (
 	ErrNoSlot = errors.New("picker: no free slot")
 )
 
+// Candidate is a worker placement compared and its score.
+type Candidate struct {
+	ID    string
+	Score float64
+}
+
+// Choice records a successful placement: the workers compared, the one reserved, and when.
+type Choice struct {
+	Candidates [2]Candidate
+	Compared   int // 1 when only one worker was free, which then has no score
+	Chosen     string
+	Tries      int // above 1 when the chosen slot was taken before it could be reserved
+	Start, End time.Time
+}
+
 // Picker chooses a worker for each request.
 type Picker struct {
 	pool   *pool.Pool
@@ -56,21 +72,26 @@ func New(p *pool.Pool, s Scorer) *Picker {
 
 // Pick reserves a slot for class c, freed by Release on that worker; ErrNoSlot after 2 lost races.
 func (p *Picker) Pick(c pool.Class) (*pool.Worker, error) {
-	return p.PickAvoiding(c, nil)
+	w, _, err := p.PickAvoiding(c, nil)
+	return w, err
 }
 
-// PickAvoiding is Pick that never chooses avoid; ErrNoSlot if only avoid has a free slot.
-func (p *Picker) PickAvoiding(c pool.Class, avoid *pool.Worker) (*pool.Worker, error) {
-	for range 2 {
-		w, err := p.choose(c, avoid)
+// PickAvoiding is Pick that never chooses avoid, plus the choice; ErrNoSlot if only avoid is free.
+func (p *Picker) PickAvoiding(c pool.Class, avoid *pool.Worker) (*pool.Worker, Choice, error) {
+	ch := Choice{Start: time.Now()}
+	for ch.Tries < 2 {
+		ch.Tries++
+		w, err := p.choose(c, avoid, &ch)
 		if err != nil {
-			return nil, err
+			return nil, Choice{}, err
 		}
 		if w.Reserve(c) {
-			return w, nil
+			ch.Chosen = w.ID()
+			ch.End = time.Now()
+			return w, ch, nil
 		}
 	}
-	return nil, ErrNoSlot
+	return nil, Choice{}, ErrNoSlot
 }
 
 type candidate struct {
@@ -78,8 +99,8 @@ type candidate struct {
 	s pool.State
 }
 
-// choose returns the lower-scored of two random free workers other than avoid.
-func (p *Picker) choose(c pool.Class, avoid *pool.Worker) (*pool.Worker, error) {
+// choose returns the lower-scored of two random free workers other than avoid, noted in ch.
+func (p *Picker) choose(c pool.Class, avoid *pool.Worker, ch *Choice) (*pool.Worker, error) {
 	var cands []candidate
 	live := false
 	for _, w := range p.pool.Workers() {
@@ -96,6 +117,7 @@ func (p *Picker) choose(c pool.Class, avoid *pool.Worker) (*pool.Worker, error) 
 	case len(cands) == 0:
 		return nil, ErrNoSlot
 	case len(cands) == 1:
+		ch.Candidates, ch.Compared = [2]Candidate{{ID: cands[0].s.ID}}, 1
 		return cands[0].w, nil
 	}
 	i := rand.IntN(len(cands))
@@ -104,7 +126,9 @@ func (p *Picker) choose(c pool.Class, avoid *pool.Worker) (*pool.Worker, error) 
 		j++
 	}
 	a, b := cands[i], cands[j]
-	if p.scorer.Score(b.s, c) < p.scorer.Score(a.s, c) {
+	sa, sb := p.scorer.Score(a.s, c), p.scorer.Score(b.s, c)
+	ch.Candidates, ch.Compared = [2]Candidate{{a.s.ID, sa}, {b.s.ID, sb}}, 2
+	if sb < sa {
 		return b.w, nil
 	}
 	return a.w, nil

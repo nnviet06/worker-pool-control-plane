@@ -55,16 +55,16 @@ func New(p *pool.Pool, pk *picker.Picker, l Limiter, qc queue.Config, now func()
 }
 
 // Acquire reserves a slot for class c, to be Released, queueing at the limit; or a *RejectError.
-func (c *Controller) Acquire(ctx context.Context, class pool.Class, deadline time.Time) (*pool.Worker, error) {
+func (c *Controller) Acquire(ctx context.Context, class pool.Class, deadline time.Time) (*pool.Worker, picker.Choice, error) {
 	return c.acquire(ctx, class, deadline, false, nil)
 }
 
 // AcquireFront is Acquire for a failover: never on failed, at the queue head, never queue_full.
-func (c *Controller) AcquireFront(ctx context.Context, class pool.Class, deadline time.Time, failed *pool.Worker) (*pool.Worker, error) {
+func (c *Controller) AcquireFront(ctx context.Context, class pool.Class, deadline time.Time, failed *pool.Worker) (*pool.Worker, picker.Choice, error) {
 	return c.acquire(ctx, class, deadline, true, failed)
 }
 
-func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline time.Time, front bool, avoid *pool.Worker) (*pool.Worker, error) {
+func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline time.Time, front bool, avoid *pool.Worker) (*pool.Worker, picker.Choice, error) {
 	now := c.now()
 	c.mu.Lock()
 	// Dispatch first, so an arrival never passes a queued request that could already run.
@@ -72,19 +72,19 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 	live, slots := c.pool.Live()
 	if live == 0 {
 		c.mu.Unlock()
-		return nil, &RejectError{queue.ReasonNoWorker}
+		return nil, picker.Choice{}, &RejectError{queue.ReasonNoWorker}
 	}
 	admitted := c.queue.Len() == 0 && c.inFlight < limiter.Effective(c.limiter.Limit(), live, slots)
 	if admitted {
-		w, err := c.picker.PickAvoiding(class, avoid)
+		w, ch, err := c.picker.PickAvoiding(class, avoid)
 		if err == nil {
 			c.inFlight++
 			c.mu.Unlock()
-			return w, nil
+			return w, ch, nil
 		}
 		if errors.Is(err, picker.ErrNoWorker) {
 			c.mu.Unlock()
-			return nil, &RejectError{queue.ReasonNoWorker}
+			return nil, picker.Choice{}, &RejectError{queue.ReasonNoWorker}
 		}
 	}
 	wt := &waiter{class: class, avoid: avoid, enqueued: now, deadline: deadline, ready: make(chan result, 1)}
@@ -93,7 +93,7 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 		c.queue.PushFront(wt, now, deadline)
 	} else if !c.queue.Push(wt, now, deadline) {
 		c.mu.Unlock()
-		return nil, &RejectError{queue.ReasonQueueFull}
+		return nil, picker.Choice{}, &RejectError{queue.ReasonQueueFull}
 	}
 	// A free slot may be usable by this request even though the queue was not empty.
 	c.dispatchLocked()
@@ -101,7 +101,7 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 
 	select {
 	case r := <-wt.ready:
-		return r.w, r.err
+		return r.w, r.choice, r.err
 	case <-ctx.Done():
 		if wt.cancel() {
 			// Free the place at once, so a request whose client left never counts as queued.
@@ -112,7 +112,7 @@ func (c *Controller) acquire(ctx context.Context, class pool.Class, deadline tim
 			// Dispatch decided first; give back the slot it got.
 			c.Release(r.w, class, 0, false)
 		}
-		return nil, ctx.Err()
+		return nil, picker.Choice{}, ctx.Err()
 	}
 }
 
@@ -202,7 +202,7 @@ func (c *Controller) dispatchLocked() {
 		if wt.cancelled() {
 			continue
 		}
-		w, err := c.picker.PickAvoiding(wt.class, wt.avoid)
+		w, ch, err := c.picker.PickAvoiding(wt.class, wt.avoid)
 		if err != nil {
 			if wt.avoid != nil && errors.Is(err, picker.ErrNoSlot) {
 				// A failover whose only free slot is on the worker it failed on lets the rest pass.
@@ -213,7 +213,7 @@ func (c *Controller) dispatchLocked() {
 			c.queue.PushFront(wt, wt.enqueued, wt.deadline)
 			break
 		}
-		if wt.finish(result{w: w}) {
+		if wt.finish(result{w: w, choice: ch}) {
 			c.inFlight++
 		} else {
 			w.Release(wt.class)
@@ -225,8 +225,9 @@ func (c *Controller) dispatchLocked() {
 }
 
 type result struct {
-	w   *pool.Worker
-	err error
+	w      *pool.Worker
+	choice picker.Choice
+	err    error
 }
 
 const (
