@@ -1,0 +1,136 @@
+# fakeworker pool and the proxy on kind; the proxy finds the workers from the fakeworker Service.
+# `make kind-up` builds both images, loads them and applies this file.
+# Reach the proxy with `kubectl -n wpcp port-forward svc/wpcp 8080 9090`.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wpcp
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fakeworker
+  namespace: wpcp
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: fakeworker
+  template:
+    metadata:
+      labels:
+        app: fakeworker
+    spec:
+      terminationGracePeriodSeconds: 45 # above every request deadline, 39 s for decode on Ollama
+      containers:
+        - name: fakeworker
+          image: wpcp-fakeworker:kind
+          imagePullPolicy: Never
+          args: ["-grpc", "0.0.0.0:50051", "-latency", "default=500ms"]
+          ports:
+            - name: grpc
+              containerPort: 50051
+          readinessProbe:
+            grpc:
+              port: 50051
+            periodSeconds: 2
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5 # the proxy drops the endpoint and stops probing it before SIGTERM
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fakeworker
+  namespace: wpcp
+spec:
+  clusterIP: None # only its EndpointSlices are used
+  selector:
+    app: fakeworker
+  ports:
+    - name: grpc
+      port: 50051
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wpcp
+  namespace: wpcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: wpcp-discovery
+  namespace: wpcp
+rules:
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wpcp-discovery
+  namespace: wpcp
+subjects:
+  - kind: ServiceAccount
+    name: wpcp
+    namespace: wpcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: wpcp-discovery
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wpcp
+  namespace: wpcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wpcp
+  template:
+    metadata:
+      labels:
+        app: wpcp
+    spec:
+      serviceAccountName: wpcp
+      containers:
+        - name: wpcp
+          image: wpcp:kind
+          imagePullPolicy: Never
+          args:
+            - -listen=0.0.0.0:8080
+            - -admin=0.0.0.0:9090
+            - -discovery=kubernetes
+            - -k8s-service=fakeworker
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: admin
+              containerPort: 9090
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wpcp
+  namespace: wpcp
+spec:
+  selector:
+    app: wpcp
+  ports:
+    - name: http
+      port: 8080
+    - name: admin
+      port: 9090
