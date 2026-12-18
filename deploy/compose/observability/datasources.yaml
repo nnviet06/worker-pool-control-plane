@@ -1,4 +1,4 @@
-# Grafana reads the profile's Prometheus.
+# Grafana reads the profile's Prometheus and Tempo.
 apiVersion: 1
 datasources:
   - name: Prometheus
@@ -9,3 +9,8 @@ datasources:
     isDefault: true
     jsonData:
       timeInterval: 1s # the scrape interval, so $__rate_interval fits it
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200

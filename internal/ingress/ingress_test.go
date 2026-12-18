@@ -116,7 +116,7 @@ func setupWith(c Config, execs ...*fakeExec) *env {
 	p := pool.New(e.workers...)
 	e.ctrl = admission.New(p, picker.New(p, picker.LeastInFlight{}), limiter.NewStatic(len(execs)),
 		queue.Config{Capacity: 1}, time.Now)
-	e.h = New(c, e.ctrl, execsByID, e.health, e.budget)
+	e.h = New(c, e.ctrl, execsByID, e.health, e.budget, nil)
 	return e
 }
 
@@ -387,7 +387,7 @@ func TestBudgetFloorCoversOneWorkerDeath(t *testing.T) {
 			}
 		}}
 		h := New(cfg, ctrl, byID{"a": execA, "b": execB}, checker,
-			health.NewBudget(tc.floor, 0.1, ctrl.InFlight))
+			health.NewBudget(tc.floor, 0.1, ctrl.InFlight), nil)
 
 		var results []chan *httptest.ResponseRecorder
 		send := func() {

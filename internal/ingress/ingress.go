@@ -14,11 +14,16 @@ import (
 	"strconv"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	workerpb "github.com/nnviet06/worker-pool-control-plane/api/proto"
 	"github.com/nnviet06/worker-pool-control-plane/internal/admission"
+	"github.com/nnviet06/worker-pool-control-plane/internal/picker"
 	"github.com/nnviet06/worker-pool-control-plane/internal/pool"
 	"github.com/nnviet06/worker-pool-control-plane/internal/queue"
 )
@@ -38,10 +43,10 @@ var (
 	errNoClient = errors.New("ingress: no client for worker")
 )
 
-// Admitter hands out reserved worker slots.
+// Admitter hands out reserved worker slots, each with the placement choice that found it.
 type Admitter interface {
-	Acquire(ctx context.Context, class pool.Class, deadline time.Time) (*pool.Worker, error)
-	AcquireFront(ctx context.Context, class pool.Class, deadline time.Time, failed *pool.Worker) (*pool.Worker, error)
+	Acquire(ctx context.Context, class pool.Class, deadline time.Time) (*pool.Worker, picker.Choice, error)
+	AcquireFront(ctx context.Context, class pool.Class, deadline time.Time, failed *pool.Worker) (*pool.Worker, picker.Choice, error)
 	Release(w *pool.Worker, class pool.Class, rtt time.Duration, ok bool)
 }
 
@@ -125,11 +130,15 @@ type Handler struct {
 	workers Executors
 	health  Health
 	budget  Budget
+	tracer  trace.Tracer
 }
 
-// New returns a handler. workers finds each pool worker's client.
-func New(cfg Config, a Admitter, workers Executors, h Health, b Budget) *Handler {
-	return &Handler{cfg: cfg, admit: a, workers: workers, health: h, budget: b}
+// New returns a handler. workers finds each pool worker's client; a nil tracer records nothing.
+func New(cfg Config, a Admitter, workers Executors, h Health, b Budget, tr trace.Tracer) *Handler {
+	if tr == nil {
+		tr = noop.NewTracerProvider().Tracer("")
+	}
+	return &Handler{cfg: cfg, admit: a, workers: workers, health: h, budget: b, tracer: tr}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -165,47 +174,104 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx, span := h.tracer.Start(r.Context(), "wpcp.request", trace.WithSpanKind(trace.SpanKindServer),
+		trace.WithTimestamp(arrival), trace.WithAttributes(
+			attribute.String("wpcp.class", string(class)),
+			attribute.Int64("wpcp.deadline_ms", budget.Milliseconds()),
+			attribute.Bool("wpcp.safe_to_failover", safe)))
+	code := 0
+	defer func() { endRequest(span, code, w.Header().Get(HeaderReason)) }()
+
 	deadline := arrival.Add(budget)
-	ctx, cancel := context.WithDeadline(r.Context(), deadline)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 
-	worker, err := h.admit.Acquire(ctx, class, deadline)
+	worker, err := h.acquire(ctx, class, deadline, nil)
 	if err != nil {
-		writeRejection(w, err)
+		code = writeRejection(w, err)
 		return
 	}
-	resp, err := h.attempt(ctx, worker, class, deadline, attempt, body)
+	resp, err := h.attempt(ctx, worker, class, deadline, attempt, body, 1)
 	if err != nil && safe && h.canFailover(err, deadline) {
 		if !h.budget.TryAcquire() {
-			writeRejection(w, &admission.RejectError{Reason: queue.ReasonFailoverBudget})
+			code = writeRejection(w, &admission.RejectError{Reason: queue.ReasonFailoverBudget})
 			return
 		}
 		defer h.budget.Release()
-		failed := worker
-		if worker, err = h.admit.AcquireFront(ctx, class, deadline, failed); err != nil {
-			writeRejection(w, err)
+		if worker, err = h.acquire(ctx, class, deadline, worker); err != nil {
+			code = writeRejection(w, err)
 			return
 		}
-		resp, err = h.attempt(ctx, worker, class, deadline, attempt, body)
+		resp, err = h.attempt(ctx, worker, class, deadline, attempt, body, 2)
 	}
 	if err != nil {
-		writeWorkerError(w, err)
+		code = writeWorkerError(w, err)
 		return
 	}
-	code := int(resp.GetStatus())
+	code = int(resp.GetStatus())
 	if code < 100 || code > 599 {
-		http.Error(w, "worker returned an invalid status", http.StatusBadGateway)
+		code = http.StatusBadGateway
+		http.Error(w, "worker returned an invalid status", code)
 		return
 	}
 	w.WriteHeader(code)
 	w.Write(resp.GetPayload())
 }
 
-// attempt sends one try and frees the slot after; the call is cancelled if the worker is ejected.
-func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.Class, deadline time.Time, timeout time.Duration, body []byte) (resp *workerpb.ExecuteResponse, err error) {
+// acquire takes a slot under a queue.wait span, placement as its child; a failover avoids failed.
+func (h *Handler) acquire(ctx context.Context, class pool.Class, deadline time.Time, failed *pool.Worker) (*pool.Worker, error) {
+	ctx, span := h.tracer.Start(ctx, "queue.wait", trace.WithAttributes(attribute.Bool("wpcp.failover", failed != nil)))
+	defer span.End()
+	var (
+		w   *pool.Worker
+		ch  picker.Choice
+		err error
+	)
+	if failed == nil {
+		w, ch, err = h.admit.Acquire(ctx, class, deadline)
+	} else {
+		w, ch, err = h.admit.AcquireFront(ctx, class, deadline, failed)
+	}
+	if err != nil {
+		if reason, ok := rejectReason(err); ok {
+			span.SetAttributes(attribute.String("wpcp.reason", string(reason)))
+		}
+		span.SetStatus(otelcodes.Error, err.Error())
+		return nil, err
+	}
+	if span.IsRecording() {
+		h.tracePick(ctx, ch)
+	}
+	return w, nil
+}
+
+// tracePick records ch as a placement.pick span under ctx, at the time the pick ran.
+func (h *Handler) tracePick(ctx context.Context, ch picker.Choice) {
+	attrs := []attribute.KeyValue{
+		attribute.String("wpcp.chosen", ch.Chosen),
+		attribute.Int("wpcp.compared", ch.Compared),
+		attribute.Int("wpcp.tries", ch.Tries),
+	}
+	for i, c := range ch.Candidates[:ch.Compared] {
+		key := "wpcp.candidate." + strconv.Itoa(i+1)
+		attrs = append(attrs, attribute.String(key+".worker", c.ID))
+		if ch.Compared == 2 {
+			attrs = append(attrs, attribute.Float64(key+".score", c.Score))
+		}
+	}
+	_, span := h.tracer.Start(ctx, "placement.pick", trace.WithTimestamp(ch.Start), trace.WithAttributes(attrs...))
+	span.End(trace.WithTimestamp(ch.End))
+}
+
+// attempt sends try n and frees the slot after; the call is cancelled if the worker is ejected.
+func (h *Handler) attempt(ctx context.Context, worker *pool.Worker, class pool.Class, deadline time.Time, timeout time.Duration, body []byte, n int) (resp *workerpb.ExecuteResponse, err error) {
 	var rtt time.Duration
 	// Only an answered call has a whole rtt; a cut one would read as fast service.
 	defer func() { h.admit.Release(worker, class, rtt, err == nil) }()
+	ctx, span := h.tracer.Start(ctx, "attempt", trace.WithAttributes(
+		attribute.String("wpcp.worker", worker.ID()),
+		attribute.Int("wpcp.attempt", n)))
+	defer func() { endAttempt(span, resp, err) }()
 	exec, ok := h.workers.Executor(worker)
 	if !ok {
 		return nil, errNoClient
@@ -264,33 +330,74 @@ func millisHeader(r *http.Request, name string, def time.Duration) (time.Duratio
 	return time.Duration(ms) * time.Millisecond, nil
 }
 
-// writeRejection answers a request that was not sent to a worker.
-func writeRejection(w http.ResponseWriter, err error) {
-	var reason queue.Reason
-	re, rejected := errors.AsType[*admission.RejectError](err)
+// rejectReason returns the X-Wpcp-Reason a 503 gives for an admission error; false if none.
+func rejectReason(err error) (queue.Reason, bool) {
+	if re, ok := errors.AsType[*admission.RejectError](err); ok {
+		return re.Reason, true
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return queue.ReasonDeadline, true
+	}
+	return "", false
+}
+
+// writeRejection answers a request that was not sent to a worker; returns the status, 0 if none.
+func writeRejection(w http.ResponseWriter, err error) int {
+	reason, ok := rejectReason(err)
 	switch {
-	case rejected:
-		reason = re.Reason
-	case errors.Is(err, context.DeadlineExceeded):
-		reason = queue.ReasonDeadline
+	case ok:
 	case errors.Is(err, context.Canceled):
-		return // the client is gone
+		return 0 // the client is gone
 	default:
 		http.Error(w, "admission failed", http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError
 	}
 	w.Header().Set(HeaderReason, string(reason))
 	w.WriteHeader(http.StatusServiceUnavailable)
+	return http.StatusServiceUnavailable
 }
 
-// writeWorkerError answers a failed last attempt: 504 if out of time, else 502, ejection included.
-func writeWorkerError(w http.ResponseWriter, err error) {
+// writeWorkerError answers a failed last attempt with 504 if out of time, else 502, and returns it.
+func writeWorkerError(w http.ResponseWriter, err error) int {
+	code := http.StatusBadGateway // ejection included
 	switch status.Code(err) {
 	case codes.Canceled:
-		return // the client is gone
+		return 0 // the client is gone
 	case codes.DeadlineExceeded:
-		w.WriteHeader(http.StatusGatewayTimeout)
-	default:
-		w.WriteHeader(http.StatusBadGateway)
+		code = http.StatusGatewayTimeout
 	}
+	w.WriteHeader(code)
+	return code
+}
+
+// endRequest notes the status written, or that the client left first, and ends span.
+func endRequest(span trace.Span, code int, reason string) {
+	switch {
+	case code == 0:
+		span.SetAttributes(attribute.Bool("wpcp.client_gone", true))
+	case code == http.StatusServiceUnavailable && reason != "":
+		span.SetAttributes(attribute.String("wpcp.reason", reason))
+	}
+	if code != 0 {
+		span.SetAttributes(attribute.Int("http.response.status_code", code))
+	}
+	if code >= 500 {
+		span.SetStatus(otelcodes.Error, http.StatusText(code))
+	}
+	span.End()
+}
+
+// endAttempt notes how attempt span's call ended, the gRPC code name if it failed, and ends it.
+func endAttempt(span trace.Span, resp *workerpb.ExecuteResponse, err error) {
+	switch {
+	case err == nil:
+		span.SetAttributes(attribute.String("wpcp.outcome", "ok"), attribute.Int("wpcp.worker_status", int(resp.GetStatus())))
+	case errors.Is(err, errEjected):
+		span.SetAttributes(attribute.String("wpcp.outcome", "ejected"))
+		span.SetStatus(otelcodes.Error, err.Error())
+	default:
+		span.SetAttributes(attribute.String("wpcp.outcome", status.Code(err).String()))
+		span.SetStatus(otelcodes.Error, err.Error())
+	}
+	span.End()
 }

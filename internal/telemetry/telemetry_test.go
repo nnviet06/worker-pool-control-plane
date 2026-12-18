@@ -28,7 +28,7 @@ func setup() (*Metrics, *pool.Pool, *admission.Controller) {
 
 func TestStateAtRest(t *testing.T) {
 	m, p, ctrl := setup()
-	w, err := ctrl.Acquire(context.Background(), "decode", time.Now().Add(time.Minute))
+	w, _, err := ctrl.Acquire(context.Background(), "decode", time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestScrapeUnderLoad(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for range 200 {
-				w, err := ctrl.Acquire(context.Background(), "decode", time.Now().Add(time.Minute))
+				w, _, err := ctrl.Acquire(context.Background(), "decode", time.Now().Add(time.Minute))
 				if err == nil {
 					ctrl.Release(w, "decode", time.Millisecond, true)
 				}

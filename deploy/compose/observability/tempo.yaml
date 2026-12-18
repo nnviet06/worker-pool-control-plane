@@ -1,0 +1,23 @@
+# Tempo for the observability profile: OTLP gRPC from the proxy, traces on the container's disk.
+stream_over_http_enabled: true # Grafana streams search results over HTTP
+
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+usage_report:
+  reporting_enabled: false

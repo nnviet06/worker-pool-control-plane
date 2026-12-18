@@ -119,7 +119,7 @@ func TestApplyDrainsRemovedWorker(t *testing.T) {
 	e.set.Apply([]discovery.Endpoint{ep("a", "addr-a")})
 	a := e.worker(t, "a")
 	eventually(t, "a not admitted", func() bool { return a.Snapshot().Live })
-	held, err := e.ctrl.Acquire(context.Background(), "x", time.Now().Add(time.Minute))
+	held, _, err := e.ctrl.Acquire(context.Background(), "x", time.Now().Add(time.Minute))
 	if err != nil || held != a {
 		t.Fatalf("Acquire = %v, %v", held, err)
 	}
@@ -180,7 +180,7 @@ func TestCloseClosesDrainingClients(t *testing.T) {
 	e.set.Apply([]discovery.Endpoint{ep("a", "addr-a")})
 	a := e.worker(t, "a")
 	eventually(t, "a not admitted", func() bool { return a.Snapshot().Live })
-	if _, err := e.ctrl.Acquire(context.Background(), "x", time.Now().Add(time.Minute)); err != nil {
+	if _, _, err := e.ctrl.Acquire(context.Background(), "x", time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	e.set.Apply(nil)

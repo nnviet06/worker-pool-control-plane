@@ -34,6 +34,7 @@ services:
       - -max-queue-wait=${MAX_QUEUE_WAIT:-2s}
       - -deadline=${DEADLINE:-5s}
       - -attempt-timeout=${ATTEMPT_TIMEOUT:-3s}
+      - -otlp-endpoint=${OTLP_ENDPOINT:-} # tempo:4317 with the observability profile; unset is off
     volumes:
       - .:/config:ro # tables as /config/...
     ports:
@@ -55,8 +56,8 @@ services:
     ports:
       - "127.0.0.1:8082:8081"
 
-  # Profile observability: Prometheus on :9091, Grafana on :3000, down during measured runs.
-  # ollama.yaml has no such profile; next to Ollama the two would need cpuset 0-1,14-15, off the workers.
+  # Profile observability: Prometheus on :9091, Grafana on :3000, Tempo, down during measured runs.
+  # ollama.yaml has no such profile; next to Ollama they would need cpuset 0-1,14-15, off the workers.
   prometheus:
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: wpcp-prometheus
@@ -87,3 +88,12 @@ services:
       - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
+      - tempo
+
+  tempo:
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+    container_name: wpcp-tempo
+    profiles: [observability]
+    command: ["-target=all", "-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro

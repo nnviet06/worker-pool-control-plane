@@ -71,7 +71,7 @@ func TestPickAvoiding(t *testing.T) {
 	b.Reserve("x") // a scores better, but is avoided
 	p := New(pool.New(a, b), LeastInFlight{})
 	for range 50 {
-		w, err := p.PickAvoiding("x", a)
+		w, _, err := p.PickAvoiding("x", a)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestPickAvoiding(t *testing.T) {
 		}
 		w.Release("x")
 	}
-	if _, err := New(pool.New(a), LeastInFlight{}).PickAvoiding("x", a); !errors.Is(err, ErrNoSlot) {
+	if _, _, err := New(pool.New(a), LeastInFlight{}).PickAvoiding("x", a); !errors.Is(err, ErrNoSlot) {
 		t.Fatalf("err = %v, want ErrNoSlot when only the avoided worker is free", err)
 	}
 }
