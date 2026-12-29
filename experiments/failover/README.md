@@ -1,15 +1,15 @@
 # Experiment 1 — a worker dies under load
 
-Worker a of a two-worker pool is stopped or cut off while it serves requests safe to fail over
+Worker a of a two-worker pool is stopped or cut off while it serves requests that are safe to fail over
 (design §6, §8). Plan and pass criteria were fixed on #23 before any run. Run on 2026-12-14, on the
 machine of `experiments/probe/README.md`; raw data in `experiments/k6/results/failover/`.
 
 ## Verdict
 
 - **Ollama passes for the three cases tried, not in general.** All 26 safe requests in flight at the
-  fault returned 200 within their deadline, in 20 valid runs. The fault always hit one of three
-  points of a fixed arrival schedule; a `decode` that has run longer, then runs again next to a
-  `prefill`, is not covered.
+  fault returned 200 within their deadline, in 20 valid runs. The arrival schedule is fixed, so the fault
+  always hit one of three points. A `decode` that has run longer, then runs again next to a `prefill`, is
+  not covered.
 - **fakeworker passes.** 6 of 6 runs, every request 200, goodput back within 2.0 s (limit 3 s).
 
 ## Setup
@@ -21,14 +21,14 @@ machine of `experiments/probe/README.md`; raw data in `experiments/k6/results/fa
 | Fault | 120 s in, once a holds a request | 10 s in |
 | Runs | 10 process stops of Ollama a, 10 network cuts of adapter a, in turn | 3 of each, in turn |
 
-Proxy: probes every 500 ms, 400 ms timeout, ejection after 3 failures (about 1.9 s for a worker
-that stops answering), `-attempt-timeout=30s`, failover budget floor 4. Before each run the series
-(`experiments/k6/recovery/scripts/series.sh`) recreates adapter a and the proxy, and Ollama a
-after a stop, loads both models, and waits until the machine settles.
+Proxy: probes every 500 ms with a 400 ms timeout, ejection after 3 failures (about 1.9 s for a worker
+that stops answering), `-attempt-timeout=30s`, failover budget floor 4. The series
+(`experiments/k6/recovery/scripts/series.sh`) resets the pool, loads both models and waits for the
+machine to settle before each run.
 
-The load is 70% of `X₁` = 0.233/s, one Ollama worker with b stopped and 2 requests in flight for
-10 min (140 requests, all 200), so b alone carries it after the fault. Numbers come from k6;
-ejection times come from the proxy log.
+The load is 70% of `X₁` = 0.233/s, what b serves alone with 2 requests in flight (140 requests in 10 min,
+all 200), so b can carry it after the fault. Numbers come from k6, which ran on the Windows host, not
+pinned to a core set. Ejection times come from the proxy log.
 
 ## Ollama
 
@@ -45,9 +45,9 @@ The 26 requests are three repeated cases, not 26 samples:
 | `decode` | cut 2–18, even | 5.0–5.3 s | 19.1–20.8 s |
 | `decode` and `prefill` | stop 3, 7, 9, 11, 17; cut 20 | 6.2–6.5 s and 0.1–0.4 s | 12.0–13.5 s and 4.4–7.1 s |
 
-After the fault a moved `decode` took 12.5–13.1 s more after a stop and 14.0–15.7 s after a cut.
-The gap is close to the time to eject a, consistent with a request on a cut-off worker waiting until
-ejection hands it to failover. `recovery` cannot read goodput in 1-s bins at 0.16/s, as planned.
+After the fault a moved `decode` took 12.5–13.1 s more after a stop and 14.0–15.7 s after a cut. The gap
+is close to the time to eject a, consistent with a request on a cut-off worker waiting for ejection.
+`recovery` cannot read goodput in 1-s bins at 0.16/s, as planned.
 
 ## fakeworker
 
@@ -67,10 +67,10 @@ From `fault-at` to the proxy log line `health: ejected a`, 1-s resolution.
 | fakeworker | stop | 0.0–1.2 s | 15 | 15 |
 | fakeworker | cut | 1.0–2.7 s | 42 | 42 |
 
-On fakeworker a stop is caught through failed requests, a cut only through probes. On Ollama a stop
-is not caught faster, consistent with almost no request reaching a stopped worker at 0.16/s. The 10
-Ollama requests started before ejection ran as long as alone, consistent with going straight to b,
-so the loss before ejection (design §6) was not exercised there.
+On fakeworker a stop is caught through failed requests, a cut only through probes. On Ollama a stop is
+not caught faster, consistent with almost no request reaching the stopped worker at 0.16/s. Its 10
+requests started before ejection ran as long as alone, consistent with going straight to b, so the loss
+before ejection (design §6) was not exercised there.
 
 ## Validity
 

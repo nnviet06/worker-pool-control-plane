@@ -7,15 +7,13 @@ raw data in `experiments/k6/results/limit/ollama/`.
 
 ## Verdict
 
-- **The gradient limiter loses on this pool.** Static kept goodput at 0.302–0.304/s (0.94X) in
-  3 of 3 runs, gradient at 0.282–0.287/s (0.88X); every gradient run is below every static run,
-  which is a loss by the criterion on #38, about 6% on the mean. Design §4 expected no gain on a
-  pool with a known hard cap; the result is worse than flat.
-- **It trades `prefill` for `decode`.** Gradient spent a quarter to two fifths of the load at limit
-  3. Over three runs it had 14 `decode` 504s against 40 and 58 more `decode` 200s, but 123 fewer
-  `prefill` 200s. Consistent with a limiter that backs off when RTT passes 1.5× the lone latency,
-  while most of that slowdown still fits within the 5× deadlines: a slot left empty costs more
-  requests in deadline than sharing it does.
+- **The gradient limiter loses on this pool.** Goodput is 0.302–0.304/s (0.94X) with the static limit and
+  0.282–0.287/s (0.88X) with the gradient, about 6% less on the mean. Every gradient run is below every
+  static run, a loss by the criterion on #38. No gain was expected on a pool with a known hard cap.
+- **It trades `prefill` for `decode`.** Gradient spent a quarter to two fifths of the load at limit 3. Over
+  three runs it had 14 `decode` 504s against 40 and 58 more `decode` 200s, but 123 fewer `prefill` 200s.
+  Consistent with a limiter that backs off at 1.5× the lone latency while deadlines sit at 5×: an empty
+  slot costs more requests in deadline than sharing it does.
 
 ## What is compared
 
@@ -26,8 +24,8 @@ raw data in `experiments/k6/results/limit/ollama/`.
 | Queue, max queue wait | 16, 2 s | 16, 2 s |
 | Placement, cap per worker | least-in-flight, 2 | least-in-flight, 2 |
 
-The limiter learns each class's lone latency (p10 of RTT over the window) and lowers the limit when
-a class's RTT passes 1.5× of it. Only answered requests feed it; RTT excludes queue time.
+The limiter learns each class's lone latency (p10 of RTT over the window) and lowers the limit when an
+answered request passes 1.5× of it. RTT excludes queue time.
 
 ## Setup
 
@@ -40,12 +38,12 @@ a class's RTT passes 1.5× of it. Only answered requests feed it; RTT excludes q
 | Each run | proxy reset, 10 min at X/2 (0.161/s) so the limiter learns lone latency, then 20 min at 2X (0.644/s), open loop, measured |
 | Runs | static, gradient, gradient, static, static, gradient, in two launches |
 
-Numbers come from k6, load phase only: requests are tagged by phase, in X by their start time and
-in the runs by k6 scenario. Limit changes come from the proxy log; time at each limit, the proxy
-queue and per-worker classes from `/debug/state` once a second, for diagnosis only. The series
-(`experiments/k6/limit/scripts/series.sh`) brings the pool down at the start of each launch, runs
-an unmeasured 5-min closed loop, and before each run recreates the adapters and the proxy, loads
-both models and waits until the machine settles.
+Numbers come from k6, load phase only; k6 ran on the Windows host, not pinned to a core set. Requests are
+tagged by phase, in X by their start time and in the runs by k6 scenario. Limit changes come from the
+proxy log. Time at each limit, the queue and the classes per worker come from `/debug/state` once a
+second, for diagnosis only. The series (`experiments/k6/limit/scripts/series.sh`) starts each launch with
+the pool down and an unmeasured 5-min closed loop, and before each run resets the proxy, loads both models
+and waits for the machine to settle.
 
 ## Runs
 

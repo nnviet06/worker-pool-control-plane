@@ -90,8 +90,8 @@ func runMain(in string, th thresholds, w io.Writer) error {
 			fmt.Fprintln(w, "verdict: not measurable,", err)
 			return nil
 		}
-		fmt.Fprintf(w, "s[p][p] %s\ns[p][d] %s\ns[d][p] %s\ns[d][d] %s\n",
-			fmtRatios(v.spp), fmtRatios(v.spd), fmtRatios(v.sdp), fmtRatios(v.sdd))
+		fmt.Fprintf(w, "s[p][p] %s\ns[d][p] %s\ns[p][d] %s\ns[d][d] %s\n",
+			fmtRatios(v.spp), fmtRatios(v.sdp), fmtRatios(v.spd), fmtRatios(v.sdd))
 		fmt.Fprintf(w, "p+p %s\np+d %s\nd+d %s\n", fmtRatios(v.pp), fmtRatios(v.pd), fmtRatios(v.dd))
 		fmt.Fprintf(w, "p+d against p+p: %s, against d+d: %s\n", v.pdVsPP, v.pdVsDD)
 		fmt.Fprintf(w, "verdict 0b: %s\n", v.result)

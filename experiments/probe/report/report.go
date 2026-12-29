@@ -225,7 +225,7 @@ func verdict0a(groups map[key]*group, rs []int, th thresholds) ([]verdictClass0a
 }
 
 type verdictResult0b struct {
-	spp, spd, sdp, sdd []val   // s[a][b]: a measured next to b, per round
+	spp, sdp, spd, sdd []val   // s[a][b]: b measured next to a, per round
 	pp, pd, dd         []val   // pair totals per round (design §5)
 	pdVsPP, pdVsDD     outcome // p+d range against that same-class range
 	result             outcome
@@ -242,10 +242,10 @@ func verdict0b(groups map[key]*group, rs []int, minValid float64) (verdictResult
 	if v.spp, err = slowdowns(groups, rs, probelog.CasePP, probelog.CaseP, p, minValid); err != nil {
 		return v, err
 	}
-	if v.spd, err = slowdowns(groups, rs, probelog.CasePD, probelog.CaseP, p, minValid); err != nil {
+	if v.sdp, err = slowdowns(groups, rs, probelog.CasePD, probelog.CaseP, p, minValid); err != nil {
 		return v, err
 	}
-	if v.sdp, err = slowdowns(groups, rs, probelog.CaseDP, probelog.CaseD, d, minValid); err != nil {
+	if v.spd, err = slowdowns(groups, rs, probelog.CaseDP, probelog.CaseD, d, minValid); err != nil {
 		return v, err
 	}
 	if v.sdd, err = slowdowns(groups, rs, probelog.CaseDD, probelog.CaseD, d, minValid); err != nil {
@@ -253,7 +253,7 @@ func verdict0b(groups map[key]*group, rs []int, minValid float64) (verdictResult
 	}
 	for i := range rs {
 		v.pp = append(v.pp, add(v.spp[i], v.spp[i]))
-		v.pd = append(v.pd, add(v.spd[i], v.sdp[i]))
+		v.pd = append(v.pd, add(v.sdp[i], v.spd[i]))
 		v.dd = append(v.dd, add(v.sdd[i], v.sdd[i]))
 	}
 	v.pdVsPP, v.pdVsDD = apart(v.pd, v.pp), apart(v.pd, v.dd)

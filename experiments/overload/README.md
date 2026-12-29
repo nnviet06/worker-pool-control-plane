@@ -6,14 +6,13 @@ the machine of `experiments/probe/README.md`; raw data in `experiments/k6/result
 
 ## Verdict
 
-- **Admission keeps goodput at capacity; pass-through collapses.** fakeworker, 3 runs per arm:
-  admission 6.68/s (1.01X) in every run, pass-through 0.053/s (0.008X) with 99.7% client timeouts.
-  Ollama, 1 run per arm: 0.367/s (1.04X) against 0.017/s (0.05X) with 98.4% client timeouts. All 8
-  runs meet the criterion of their arm.
+- **Admission keeps goodput at capacity; pass-through collapses.** fakeworker, 3 runs per arm: 6.68/s
+  (1.01X) in every run against 0.053/s (0.008X), with 99.7% client timeouts. Ollama, 1 run per arm:
+  0.367/s (1.04X) against 0.017/s (0.05X), with 98.4% client timeouts. All 8 runs meet the criterion of
+  their arm.
 - **Admitted requests finish close to the deadline.** Median latency of a 200 is 1.9 s of 2 s on
-  fakeworker and 19.8 s of 21 s on Ollama. Max queue wait is the deadline minus the p99 service
-  time, so an admitted request may wait almost all its slack. Admission protects goodput, not
-  latency.
+  fakeworker and 19.8 s of 21 s on Ollama, because the maximum queue wait uses almost all the slack.
+  Admission protects goodput, not latency.
 
 ## What is compared
 
@@ -25,9 +24,9 @@ the machine of `experiments/probe/README.md`; raw data in `experiments/k6/result
 | Cap per worker | 2 | 2 |
 | Client timeout | deadline + 1 s, so a 503 or 504 arrives first | deadline |
 
-In both arms a client that gives up leaves the queue and cancels its worker call, as with any Go
-proxy. The proxy-side deadline drop and the client leaving at its deadline remove the same requests,
-so the comparison is a bounded queue with a max queue wait against neither.
+In both arms a client that gives up leaves the queue and cancels its worker call, which removes the same
+requests as a deadline drop in the proxy. So the comparison is a bounded queue with a maximum wait
+against neither.
 
 ## Setup
 
@@ -40,12 +39,12 @@ so the comparison is a bounded queue with a max queue wait against neither.
 | Offered load (3X) | 19.9/s, open loop, 5 min | 1.059/s, open loop, 10 min |
 | Runs | admission, pass-through, in turn, 3 of each | 1 of each, after a warm-up and a smoke run |
 
-Both deadlines are 5× the alone latency, rounded up. Under overload both slots of a worker stay
-full, so a request runs next to another `prefill`: 600 ms on fakeworker (its table slows a pair
-1.5×) and about 11.5 s on Ollama, the deadline about 3.3× and 1.8× of that. Numbers come from k6;
-the proxy state, worker CPU and memory files are for diagnosis only. The series
-(`experiments/k6/overload/scripts/series.sh`) recreates the proxy before each run, and on Ollama
-also loads both models and waits until the machine settles.
+Both deadlines are 5× the alone latency, rounded up. Under overload both slots of a worker stay full, so
+a request always shares its worker and takes 600 ms on fakeworker (its table slows a pair 1.5×) and about
+11.5 s on Ollama; the deadline is about 3.3× and 1.8× of that. Numbers come from k6, which ran on the
+Windows host, not pinned to a core set. Proxy state, CPU and memory files are for diagnosis only. The
+series (`experiments/k6/overload/scripts/series.sh`) recreates the proxy before each run, and on Ollama
+also loads both models and waits for the machine to settle.
 
 ## fakeworker
 
